@@ -1,0 +1,56 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in Makkari AI
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! Please fill out the sections below so we can reproduce and fix it quickly.
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: A clear and concise description of what the bug is.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Steps to reproduce the behavior.
+      placeholder: |
+        1. Go to '...'
+        2. Select provider/model '...'
+        3. Send prompt '...'
+        4. See error
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Environment
+      options:
+        - Local development (`npm run dev`)
+        - Docker self-hosted
+        - Production (Vercel / Cloud)
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: AI Provider / Model (if applicable)
+      placeholder: "e.g., Anthropic claude-3-5-sonnet, Ollama llama3.2, OpenRouter..."
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console / Server Logs
+      description: Paste any relevant browser console or terminal errors (please redact any API keys or secrets!).
+      render: shell

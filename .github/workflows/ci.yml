@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    name: Typecheck, Build, Lint & Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: Production build
+        env:
+          NEXT_PUBLIC_APP_URL: http://localhost:3000
+          NEXT_PUBLIC_SITE_URL: http://localhost:3000
+          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder_anon_key_for_ci_build
+        run: npm run build
+
+      - name: ESLint check
+        # Pre-existing lint cleanup is tracked in CONTRIBUTING.md; keep non-blocking until resolved
+        continue-on-error: true
+        run: npm run lint
+
+      - name: Core unit & runtime regression suites
+        run: |
+          npx --yes tsx scratch/test_capability_truth.ts
+          npx --yes tsx scratch/test_canonical_events.ts
+          npx --yes tsx scratch/test_stream_terminal_state.ts
+          npx --yes tsx scratch/test_pending_actions.ts

@@ -1,0 +1,12 @@
+.git
+.gitignore
+.next
+node_modules
+.env
+.env.local
+.env.*.local
+*.tsbuildinfo
+npm-debug.log*
+hackthon_docs
+scratch
+supabase/.temp
