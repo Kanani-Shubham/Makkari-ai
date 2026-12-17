@@ -6,6 +6,7 @@ import {
   ChatChunk,
   AIError,
 } from '../types';
+import { StreamingReasoningNormalizer } from '../stream/reasoning-normalizer';
 
 export class AnthropicAdapter implements ProviderAdapter {
   providerKey = 'anthropic' as const;
@@ -168,6 +169,7 @@ export class AnthropicAdapter implements ProviderAdapter {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
+    const reasoningNormalizer = new StreamingReasoningNormalizer();
 
     try {
       while (true) {
@@ -189,12 +191,45 @@ export class AnthropicAdapter implements ProviderAdapter {
             const dataStr = trimmed.slice(6);
             try {
               const parsed = JSON.parse(dataStr);
-              if (parsed.type === 'content_block_delta' && parsed.delta?.text) {
-                yield { type: 'text', content: parsed.delta.text };
+
+              // 1. Anthropic thinking delta block
+              if (
+                parsed.type === 'content_block_delta' &&
+                (parsed.delta?.type === 'thinking_delta' || parsed.delta?.thinking)
+              ) {
+                const thinkText = parsed.delta?.thinking || '';
+                yield {
+                  type: 'reasoning',
+                  event: {
+                    visibility: 'internal',
+                    content: thinkText,
+                    safeToDisplay: false,
+                    provider: 'anthropic',
+                  },
+                };
               }
+
+              // 2. Normal text delta (filtered through StreamingReasoningNormalizer)
+              if (parsed.type === 'content_block_delta' && parsed.delta?.text) {
+                const { textDelta, reasoningDelta } = reasoningNormalizer.processChunk(parsed.delta.text);
+                if (reasoningDelta) {
+                  yield {
+                    type: 'reasoning',
+                    event: {
+                      visibility: 'internal',
+                      content: reasoningDelta,
+                      safeToDisplay: false,
+                      provider: 'anthropic',
+                    },
+                  };
+                }
+                if (textDelta) {
+                  yield { type: 'text', content: textDelta };
+                }
+              }
+
               if (parsed.type === 'message_stop') {
-                yield { type: 'done' };
-                return;
+                break;
               }
             } catch {
               // Ignore
@@ -202,6 +237,23 @@ export class AnthropicAdapter implements ProviderAdapter {
           }
         }
       }
+
+      const flushed = reasoningNormalizer.flush();
+      if (flushed.reasoningDelta) {
+        yield {
+          type: 'reasoning',
+          event: {
+            visibility: 'internal',
+            content: flushed.reasoningDelta,
+            safeToDisplay: false,
+            provider: 'anthropic',
+          },
+        };
+      }
+      if (flushed.textDelta) {
+        yield { type: 'text', content: flushed.textDelta };
+      }
+
       yield { type: 'done' };
     } catch (err) {
       if (abortSignal?.aborted) return;

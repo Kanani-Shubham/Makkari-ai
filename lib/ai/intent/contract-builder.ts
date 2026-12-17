@@ -91,13 +91,14 @@ export function buildOutputContract(userPrompt: string): OutputContract {
   const isExplicitFileRequest =
     isSingleFile ||
     isMultiFile ||
-    requestedLanguages.length > 0 ||
-    /create\s*(a\s*)?(page|website|app|component|file|login|table|dashboard|landing)/i.test(promptLower);
+    /create\s*(a\s*)?(page|website|app|application|component|file|landing\s*page|dashboard|artifact)/i.test(promptLower) ||
+    /build\s*(a\s*)?(page|website|app|application|landing\s*page|dashboard|artifact)/i.test(promptLower) ||
+    /\b(generate|create|make)\s+(an\s+)?artifact\b/i.test(promptLower);
 
-  if (isSingleFile || (requestedLanguages.includes('html') && explicitFramework === 'none' && !isMultiFile)) {
+  if (isSingleFile || (requestedLanguages.includes('html') && explicitFramework === 'none' && !isMultiFile && isExplicitFileRequest)) {
     fileMode = 'single-file';
     primaryFilename = 'index.html';
-  } else if (isMultiFile || explicitFramework === 'nextjs') {
+  } else if ((isMultiFile || explicitFramework === 'nextjs') && isExplicitFileRequest) {
     fileMode = 'multi-file';
   } else if (isExplicitFileRequest) {
     fileMode = 'single-file';
@@ -137,7 +138,7 @@ export function buildOutputContract(userPrompt: string): OutputContract {
  * Builds high-priority <output_contract> directive block for the AI system prompt
  */
 export function formatOutputContractPrompt(contract: OutputContract): string {
-  if (!contract.isExplicitFileRequest && contract.fileMode === 'none') {
+  if (!contract.isExplicitFileRequest || contract.fileMode === 'none' || contract.fileMode === 'code-snippet') {
     return '';
   }
 
@@ -166,7 +167,7 @@ export function formatOutputContractPrompt(contract: OutputContract): string {
     lines.push(`- EXCLUDED PARADIGMS: Ignore guidelines from excluded skills: ${contract.forbiddenSkills.join(', ')}.`);
   }
 
-  lines.push('- ACTION: Call the `makkari_artifact` tool to emit this artifact.');
+  lines.push('- ACTION: If producing a complete standalone artifact or project, invoke the `makkari_artifact` tool. For conversational responses, code snippets, or explanations, respond directly in progressive markdown text without invoking tools.');
   lines.push('</output_contract>');
 
   return lines.join('\n');

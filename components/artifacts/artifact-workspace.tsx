@@ -76,8 +76,8 @@ export function ArtifactWorkspace() {
       className={cn(
         'flex flex-col bg-white dark:bg-[#1E1E1E] border-l border-[#E8E5E0] dark:border-[#2E2E2E] shadow-2xl transition-all duration-200 z-30',
         isFullscreen
-          ? 'fixed inset-0 w-full h-full'
-          : 'w-full lg:w-[50vw] xl:w-[45vw] h-[calc(100vh-3.5rem)]'
+          ? 'fixed inset-0 w-full h-full z-50'
+          : 'fixed inset-0 top-14 z-40 w-full h-[calc(100dvh-3.5rem)] lg:static lg:top-auto lg:z-30 lg:w-[400px] xl:w-[480px] 2xl:w-[540px] lg:max-w-[46vw] shrink-0 lg:h-full'
       )}
     >
       {/* Top Workspace Header */}

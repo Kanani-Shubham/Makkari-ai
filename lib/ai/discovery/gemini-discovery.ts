@@ -31,13 +31,18 @@ export class GeminiModelDiscovery implements ProviderModelDiscovery {
         supportedGenerationMethods?: string[];
       }> = data.models || [];
 
-      // Filter models that support content generation and are NOT deprecated
+      // Filter models that support content generation and are NOT deprecated or restricted to legacy users
       const validModels = rawModels.filter((m) => {
         const exactId = m.name.replace(/^models\//, '');
         const methods = m.supportedGenerationMethods || [];
         const isGenerative = methods.includes('generateContent') || methods.includes('bidiGenerateContent');
-        const isDeprecated = exactId.includes('gemini-2.0-flash') || exactId.includes('gemini-1.0');
-        return isGenerative && !isDeprecated;
+        const isDeprecatedOrRestricted =
+          exactId.includes('gemini-2.5') ||
+          exactId.includes('gemini-1.5') ||
+          exactId.includes('gemini-1.0') ||
+          exactId.includes('gemini-pro-vision') ||
+          exactId.includes('embedding');
+        return isGenerative && !isDeprecatedOrRestricted;
       });
 
       if (validModels.length === 0) {
@@ -46,7 +51,7 @@ export class GeminiModelDiscovery implements ProviderModelDiscovery {
 
       return validModels.map((m) => {
         const exactId = m.name.replace(/^models\//, '');
-        const isThinking = exactId.includes('2.5') || exactId.includes('pro') || exactId.includes('thinking');
+        const isThinking = exactId.includes('pro') || exactId.includes('thinking');
         const isVision = true;
         const supportsTools = true;
 
@@ -80,10 +85,10 @@ export class GeminiModelDiscovery implements ProviderModelDiscovery {
   getStaticFallbackModels(availability: 'available' | 'unavailable' | 'unknown' = 'available', reason?: string): DiscoveredModel[] {
     return [
       {
-        id: 'gemini-1.5-flash',
+        id: 'gemini-2.0-flash',
         provider: 'gemini',
-        displayName: 'Gemini 1.5 Flash',
-        description: '1,048,576 context tokens • Fast, Multimodal Production Model',
+        displayName: 'Gemini 2.0 Flash',
+        description: '1,048,576 context tokens • Next-gen speed, reasoning, and native tool calling',
         capabilities: {
           text: true,
           streaming: true,
@@ -101,31 +106,31 @@ export class GeminiModelDiscovery implements ProviderModelDiscovery {
         badge: 'Fast & Smart',
       },
       {
-        id: 'gemini-1.5-pro',
+        id: 'gemini-3.1-flash-lite-preview',
         provider: 'gemini',
-        displayName: 'Gemini 1.5 Pro',
-        description: '2,097,152 context tokens • Deep Reasoning & Long Context',
+        displayName: 'Gemini 3.1 Flash Lite Preview',
+        description: '1,048,576 context tokens • Latest Google lightweight production model',
         capabilities: {
           text: true,
           streaming: true,
           vision: true,
-          reasoning: true,
+          reasoning: false,
           tools: true,
           nativeToolCalls: true,
           structuredOutput: true,
         },
-        contextWindow: 2097152,
+        contextWindow: 1048576,
         maxOutputTokens: 8192,
         availability,
         availabilityReason: reason,
         source: 'static_fallback',
-        badge: 'Deep Reasoning',
+        badge: 'Ultra Fast',
       },
       {
-        id: 'gemini-2.5-flash',
+        id: 'gemini-3.7-flash',
         provider: 'gemini',
-        displayName: 'Gemini 2.5 Flash',
-        description: '1,048,576 context tokens • Flagship with Native Function Calling',
+        displayName: 'Gemini 3.7 Flash',
+        description: '1,048,576 context tokens • Hybrid reasoning flagship model',
         capabilities: {
           text: true,
           streaming: true,
@@ -140,28 +145,28 @@ export class GeminiModelDiscovery implements ProviderModelDiscovery {
         availability,
         availabilityReason: reason,
         source: 'static_fallback',
-        badge: 'Next Gen',
+        badge: 'Flagship',
       },
       {
-        id: 'gemini-2.5-pro',
+        id: 'gemini-2.0-flash-lite',
         provider: 'gemini',
-        displayName: 'Gemini 2.5 Pro',
-        description: '2,097,152 context tokens • Deep Reasoning & Complex Problem Solving',
+        displayName: 'Gemini 2.0 Flash Lite',
+        description: '1,048,576 context tokens • Ultra low latency & high throughput',
         capabilities: {
           text: true,
           streaming: true,
           vision: true,
-          reasoning: true,
+          reasoning: false,
           tools: true,
           nativeToolCalls: true,
           structuredOutput: true,
         },
-        contextWindow: 2097152,
+        contextWindow: 1048576,
         maxOutputTokens: 8192,
         availability,
         availabilityReason: reason,
         source: 'static_fallback',
-        badge: 'Deep Reasoning',
+        badge: 'Low Latency',
       },
     ];
   }

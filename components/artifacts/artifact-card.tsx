@@ -41,8 +41,8 @@ export function ArtifactCard({ artifact, isPasted = false, className }: Artifact
         className
       )}
     >
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="flex items-center justify-between gap-3 min-w-0">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           <div className="w-10 h-10 rounded-xl bg-[#D97757]/10 text-[#D97757] flex items-center justify-center shrink-0">
             {fileCount > 1 ? (
               <Layers className="w-5 h-5" />
@@ -55,7 +55,7 @@ export function ArtifactCard({ artifact, isPasted = false, className }: Artifact
             )}
           </div>
 
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h4 className="text-xs font-semibold text-[#1A1A1A] dark:text-[#E5E5E5] truncate group-hover:text-[#D97757] transition-colors">
               {artifact.title || (primaryFile ? primaryFile.filename : 'Workspace Artifact')}
             </h4>

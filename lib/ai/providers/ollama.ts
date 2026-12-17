@@ -7,6 +7,7 @@ import {
   PullProgress,
   AIError,
 } from '../types';
+import { StreamingReasoningNormalizer } from '../stream/reasoning-normalizer';
 
 export const OLLAMA_PRIMARY_URL = 'http://127.0.0.1:11434';
 export const OLLAMA_FALLBACK_URL = 'http://localhost:11434';
@@ -315,12 +316,10 @@ export class OllamaAdapter implements LocalProviderAdapter {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
-
-    let inThinkTag = false;
+    const reasoningNormalizer = new StreamingReasoningNormalizer();
 
     try {
       while (true) {
-
         if (abortSignal?.aborted) {
           await reader.cancel();
           break;
@@ -344,73 +343,65 @@ export class OllamaAdapter implements LocalProviderAdapter {
               yield {
                 type: 'reasoning',
                 event: {
-                  visibility: 'summary',
+                  visibility: 'internal',
                   content: thinkingChunk,
-                  summary: thinkingChunk,
+                  safeToDisplay: false,
                   provider: 'ollama',
                 },
               };
             }
 
-            // 2. Text response with inline <think> tag handling
+            // 2. Text response normalized for inline <think> tags
             if (parsed.message?.content) {
-              let textChunk = parsed.message.content;
-
-              if (!inThinkTag && textChunk.includes('<think>')) {
-                inThinkTag = true;
-                const parts = textChunk.split('<think>');
-                if (parts[0]) {
-                  yield { type: 'text', content: parts[0] };
-                }
-                textChunk = parts.slice(1).join('<think>');
+              const { textDelta, reasoningDelta } = reasoningNormalizer.processChunk(parsed.message.content);
+              if (reasoningDelta) {
+                yield {
+                  type: 'reasoning',
+                  event: {
+                    visibility: 'internal',
+                    content: reasoningDelta,
+                    safeToDisplay: false,
+                    provider: 'ollama',
+                  },
+                };
               }
-
-              if (inThinkTag) {
-                if (textChunk.includes('</think>')) {
-                  inThinkTag = false;
-                  const parts = textChunk.split('</think>');
-                  if (parts[0]) {
-                    yield {
-                      type: 'reasoning',
-                      event: {
-                        visibility: 'summary',
-                        content: parts[0],
-                        summary: parts[0],
-                        provider: 'ollama',
-                      },
-                    };
-                  }
-                  if (parts[1]) {
-                    yield { type: 'text', content: parts[1] };
-                  }
-                } else {
-                  yield {
-                    type: 'reasoning',
-                    event: {
-                      visibility: 'summary',
-                      content: textChunk,
-                      summary: textChunk,
-                      provider: 'ollama',
-                    },
-                  };
-                }
-              } else if (textChunk) {
+              if (textDelta) {
                 yield {
                   type: 'text',
-                  content: textChunk,
+                  content: textDelta,
                 };
               }
             }
 
             if (parsed.done) {
-              yield { type: 'done' };
-              return;
+              break;
             }
           } catch {
             // Ignore parse errors on partial JSON chunks
           }
         }
       }
+
+      const flushed = reasoningNormalizer.flush();
+      if (flushed.reasoningDelta) {
+        yield {
+          type: 'reasoning',
+          event: {
+            visibility: 'internal',
+            content: flushed.reasoningDelta,
+            safeToDisplay: false,
+            provider: 'ollama',
+          },
+        };
+      }
+      if (flushed.textDelta) {
+        yield {
+          type: 'text',
+          content: flushed.textDelta,
+        };
+      }
+
+      yield { type: 'done' };
 
       yield { type: 'done' };
 

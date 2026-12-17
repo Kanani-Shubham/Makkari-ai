@@ -6,6 +6,7 @@ export type ToolCategory =
   | 'computation'
   | 'web'
   | 'coding'
+  | 'data'
   | 'mcp'
   | 'custom';
 

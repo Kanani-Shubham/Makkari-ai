@@ -223,7 +223,7 @@ export async function resolveRuntimeCapabilities(
     manifestBlocks.push(`<tool_calling_protocol>
 You have access to the executable tools listed above.
 CRITICAL INSTRUCTION:
-When the user asks you to perform a task that a tool can perform (e.g. calculate an expression, fetch a URL, search the web, create an artifact, store a memory):
+When the user asks you to perform a task that a tool can perform (e.g. inspect, read, query, filter, sort, or summarize an attached file; calculate an expression; fetch a URL; search the web; create an artifact; store a memory):
 1. DO NOT describe what you will do or explain that you have access to tools.
 2. Immediately INVOKE the tool by outputting the following exact XML block:
 
@@ -232,6 +232,11 @@ When the user asks you to perform a task that a tool can perform (e.g. calculate
 </dots_function_call>
 
 3. Stop generating after the closing </dots_function_call> tag. The system will execute the tool and provide the <tool_result> in the next turn so you can formulate your answer.
+
+CRITICAL DIRECTIVE FOR REASONING MODELS:
+- Your thinking process (<think>...</think> or internal reasoning) is internal only.
+- NEVER output <dots_function_call> blocks inside your thinking process.
+- Conclude your thinking first, then output <dots_function_call> strictly in your output response.
 </tool_calling_protocol>`);
   } else {
     manifestBlocks.push('<available_executable_tools>NONE</available_executable_tools>');
@@ -241,7 +246,7 @@ When the user asks you to perform a task that a tool can perform (e.g. calculate
   if (disconnectedServices.length > 0) {
     manifestBlocks.push('<disconnected_services_guidance>');
     for (const d of disconnectedServices) {
-      manifestBlocks.push(`- **${d.name}**: DISCONNECTED. If the user asks you to use or create something with ${d.name}, inform them that ${d.name} is currently disconnected in this workspace and can be connected in Settings → Skills & Tools. Never fabricate tool execution, never invent fake design IDs/URLs, and never output placeholder command previews like "undefined".`);
+      manifestBlocks.push(`- **${d.name}**: DISCONNECTED. If the user asks you to use or create something with ${d.name}, inform them that ${d.name} is currently disconnected in this workspace and can be connected in Settings → Skills & Tools. Never pretend or hallucinate that you executed a Canva MCP tool. Never fabricate tool execution, never invent fake design IDs/URLs, and never output placeholder command previews like "undefined".`);
     }
     manifestBlocks.push('</disconnected_services_guidance>');
 

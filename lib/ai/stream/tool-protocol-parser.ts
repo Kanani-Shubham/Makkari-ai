@@ -1,3 +1,5 @@
+import { StreamingReasoningNormalizer } from './reasoning-normalizer';
+
 export interface ParsedToolCall {
   name: string;
   parameters: Record<string, any>;
@@ -6,15 +8,18 @@ export interface ParsedToolCall {
 
 export interface StreamParserResult {
   textDelta: string;
+  reasoningDelta?: string;
   completedToolCalls: ParsedToolCall[];
 }
 
 /**
  * Stateful Tool Protocol Parser
  * Intercepts text-based XML and JSON tool calls (e.g. <dots_function_call>, <invoke>, <tool_call>)
- * across arbitrary SSE chunk boundaries without letting protocol tokens leak into TEXT_DELTA.
+ * and model reasoning tags (<think>, <thought>) across arbitrary SSE chunk boundaries
+ * without letting protocol or reasoning tokens leak into TEXT_DELTA.
  */
 export class StatefulToolProtocolParser {
+  private reasoningNormalizer = new StreamingReasoningNormalizer();
   private buffer: string = '';
   private isInToolCall: boolean = false;
   private currentToolBuffer: string = '';
@@ -32,10 +37,13 @@ export class StatefulToolProtocolParser {
    * Processes a newly arrived text chunk
    */
   public processChunk(chunk: string): StreamParserResult {
+    // 1. First normalize reasoning / thinking tags (<think>...</think>, etc.)
+    const { textDelta: nonReasoningText, reasoningDelta } = this.reasoningNormalizer.processChunk(chunk);
+
     let textToEmit = '';
     const completedToolCalls: ParsedToolCall[] = [];
 
-    this.buffer += chunk;
+    this.buffer += nonReasoningText;
 
     while (this.buffer.length > 0) {
       if (!this.isInToolCall) {
@@ -54,8 +62,8 @@ export class StatefulToolProtocolParser {
         if (earliestMatchIndex === -1) {
           // Check for a potential partial tag at the end of the buffer (e.g. "<dots_func")
           const partialTagMatch = this.buffer.match(/<[a-zA-Z0-9_]*$/);
-          if (partialTagMatch) {
-            const safeLen = partialTagMatch.index!;
+          if (partialTagMatch && partialTagMatch.index !== undefined) {
+            const safeLen = partialTagMatch.index;
             textToEmit += this.buffer.slice(0, safeLen);
             this.buffer = this.buffer.slice(safeLen);
           } else {
@@ -106,6 +114,7 @@ export class StatefulToolProtocolParser {
 
     return {
       textDelta: textToEmit,
+      reasoningDelta: reasoningDelta || undefined,
       completedToolCalls,
     };
   }
@@ -114,16 +123,18 @@ export class StatefulToolProtocolParser {
    * Finalizes stream parsing and flushes any pending non-tool buffer
    */
   public flush(): StreamParserResult {
+    const { textDelta: flushedReasoningText, reasoningDelta } = this.reasoningNormalizer.flush();
     let textDelta = '';
     const completedToolCalls: ParsedToolCall[] = [];
+
+    this.buffer += flushedReasoningText;
 
     if (this.currentToolBuffer.length > 0) {
       const parsed = this.parseToolCallString(this.currentToolBuffer);
       if (parsed) {
         completedToolCalls.push(parsed);
-      } else {
-        textDelta += this.currentToolBuffer;
       }
+      // Never dump raw unclosed tool tags into textDelta!
       this.currentToolBuffer = '';
     }
 
@@ -134,6 +145,7 @@ export class StatefulToolProtocolParser {
 
     return {
       textDelta,
+      reasoningDelta: reasoningDelta || undefined,
       completedToolCalls,
     };
   }

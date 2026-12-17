@@ -7,7 +7,7 @@ import {
   clearAllPersonalization,
 } from '@/lib/ai/memory/memory-service';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const supabase = await createClient();
     const {
@@ -19,7 +19,10 @@ export async function GET() {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
 
-    const memories = await listUserMemories(supabase, user.id);
+    const { searchParams } = new URL(req.url);
+    const includeHistory = searchParams.get('history') === 'true';
+
+    const memories = await listUserMemories(supabase, user.id, includeHistory);
     return NextResponse.json({ memories });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Unknown error';
@@ -40,7 +43,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { type, content, sourceChatId } = body;
+    const { type, content, sourceChatId, scope, projectName, importance } = body;
 
     if (!content || typeof content !== 'string' || !content.trim()) {
       return NextResponse.json({ error: 'Memory content is required' }, { status: 400 });
@@ -51,6 +54,9 @@ export async function POST(req: NextRequest) {
       type: type || 'preference',
       content: content.trim(),
       sourceChatId,
+      scope,
+      projectName,
+      importance,
     });
 
     return NextResponse.json({ success: true, memory });

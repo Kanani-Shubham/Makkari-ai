@@ -1,6 +1,13 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
+interface MiddlewareSessionCache {
+  user: any;
+  expiresAt: number;
+}
+const middlewareSessionCache = new Map<string, MiddlewareSessionCache>();
+const SESSION_CACHE_TTL_MS = 30 * 1000; // 30 seconds
+
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
     request,
@@ -45,15 +52,38 @@ export async function updateSession(request: NextRequest) {
   }
 
   let user = null;
-  try {
-    const authPromise = supabase.auth.getUser();
-    const timeoutPromise = new Promise<{ data: { user: any } }>((resolve) =>
-      setTimeout(() => resolve({ data: { user: null } }), 1200)
-    );
-    const authRes = await Promise.race([authPromise, timeoutPromise]);
-    user = authRes.data?.user || null;
-  } catch {
-    user = null;
+  const allCookies = request.cookies.getAll();
+  const authCookies = allCookies.filter(
+    (c) => c.name.includes('auth-token') || c.name.startsWith('sb-')
+  );
+  const hasAuthCookie = authCookies.length > 0;
+
+  if (hasAuthCookie) {
+    const cacheKey = authCookies
+      .map((c) => `${c.name}=${c.value.slice(0, 32)}`)
+      .sort()
+      .join(';');
+
+    const now = Date.now();
+    const cached = middlewareSessionCache.get(cacheKey);
+
+    if (cached && now < cached.expiresAt) {
+      user = cached.user;
+    } else {
+      try {
+        const authPromise = supabase.auth.getUser();
+        const timeoutPromise = new Promise<{ data: { user: any } }>((resolve) =>
+          setTimeout(() => resolve({ data: { user: null } }), 1200)
+        );
+        const authRes = await Promise.race([authPromise, timeoutPromise]);
+        user = authRes.data?.user || null;
+        if (user) {
+          middlewareSessionCache.set(cacheKey, { user, expiresAt: now + SESSION_CACHE_TTL_MS });
+        }
+      } catch {
+        user = null;
+      }
+    }
   }
 
   const proxyDurationMs = Date.now() - startTime;

@@ -92,3 +92,107 @@ body {
 .dark ::-webkit-scrollbar-thumb:hover {
   background: #444444;
 }
+
+/* ============================================================
+   Syntax Highlighting (HLJS theme for ChatGPT/Claude Polish)
+   ============================================================ */
+
+/* Light mode syntax tokens */
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-subst {
+  color: #a626a4;
+  font-weight: 600;
+}
+
+.hljs-string,
+.hljs-title,
+.hljs-section,
+.hljs-attribute,
+.hljs-literal,
+.hljs-template-tag,
+.hljs-template-variable,
+.hljs-type,
+.hljs-addition {
+  color: #50a14f;
+}
+
+.hljs-comment,
+.hljs-quote,
+.hljs-deletion,
+.hljs-meta {
+  color: #a0a1a7;
+  font-style: italic;
+}
+
+.hljs-number,
+.hljs-regexp,
+.hljs-link {
+  color: #0184bc;
+  font-weight: 500;
+}
+
+.hljs-variable,
+.hljs-params {
+  color: #383a42;
+}
+
+.hljs-built_in,
+.hljs-builtin-name {
+  color: #c18401;
+}
+
+.hljs-function,
+.hljs-title.function_ {
+  color: #4078f2;
+}
+
+/* Dark mode syntax tokens */
+.dark .hljs-keyword,
+.dark .hljs-selector-tag,
+.dark .hljs-subst {
+  color: #c678dd;
+  font-weight: 600;
+}
+
+.dark .hljs-string,
+.dark .hljs-title,
+.dark .hljs-section,
+.dark .hljs-attribute,
+.dark .hljs-literal,
+.dark .hljs-template-tag,
+.dark .hljs-template-variable,
+.dark .hljs-type,
+.dark .hljs-addition {
+  color: #98c379;
+}
+
+.dark .hljs-comment,
+.dark .hljs-quote,
+.dark .hljs-deletion,
+.dark .hljs-meta {
+  color: #5c6370;
+  font-style: italic;
+}
+
+.dark .hljs-number,
+.dark .hljs-regexp,
+.dark .hljs-link {
+  color: #61afef;
+  font-weight: 500;
+}
+
+.dark .hljs-variable,
+.dark .hljs-params {
+  color: #abb2bf;
+}
+
+.dark .hljs-built_in,
+.dark .hljs-builtin-name {
+  color: #e5c07b;
+}
+
+.dark .hljs-function,
+.dark .hljs-title.function_ {
+  color: #61afef;
+}

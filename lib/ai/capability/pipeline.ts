@@ -25,6 +25,7 @@ export interface ResolvedCapabilities {
  * Evaluates the Output Contract, active skills, and absolute runtime tool/MCP truth.
  */
 import { modelRegistry } from '../discovery/model-registry';
+import { KNOWN_MODEL_PROFILES } from '../model-router';
 
 export async function resolveTurnCapabilities(
   context: CapabilityContext
@@ -42,20 +43,31 @@ export async function resolveTurnCapabilities(
   );
   const activeSkillNames = skillRes.activeSkills.map((s) => s.id);
 
-  // 2.5 Query ModelRegistry capabilities if not explicitly passed
+  // 2.5 Query capabilities: use KNOWN_MODEL_PROFILES first (<0.1ms synchronously!)
   let resolvedCaps = modelCapabilities;
-  if (!resolvedCaps && providerId && modelId) {
-    try {
-      const regCaps = await modelRegistry.getCapabilities(providerId, modelId);
+  if (!resolvedCaps && modelId) {
+    const staticProfile = KNOWN_MODEL_PROFILES[modelId];
+    if (staticProfile) {
       resolvedCaps = {
-        nativeTools: regCaps.nativeToolCalls,
-        textToolProtocol: regCaps.tools,
-        vision: regCaps.vision,
-        reasoning: regCaps.reasoning,
-        streaming: regCaps.streaming,
+        nativeTools: staticProfile.supportsTools,
+        textToolProtocol: staticProfile.supportsTools,
+        vision: staticProfile.supportsVision,
+        reasoning: staticProfile.supportsReasoning,
+        streaming: true,
       };
-    } catch {
-      // safe fallback
+    } else if (providerId) {
+      try {
+        const regCaps = await modelRegistry.getCapabilities(providerId, modelId);
+        resolvedCaps = {
+          nativeTools: regCaps.nativeToolCalls,
+          textToolProtocol: regCaps.tools,
+          vision: regCaps.vision,
+          reasoning: regCaps.reasoning,
+          streaming: regCaps.streaming,
+        };
+      } catch {
+        // safe fallback
+      }
     }
   }
 

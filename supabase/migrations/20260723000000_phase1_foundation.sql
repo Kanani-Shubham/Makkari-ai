@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS public.user_settings (
 CREATE TABLE IF NOT EXISTS public.user_api_keys (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-    provider TEXT NOT NULL CHECK (provider IN ('openai', 'gemini', 'anthropic', 'groq', 'openrouter')),
+    provider TEXT NOT NULL CHECK (provider IN ('openai', 'gemini', 'anthropic', 'groq', 'openrouter', 'nvidia', 'puter')),
     encrypted_key TEXT NOT NULL,
     iv TEXT NOT NULL,
     key_hint TEXT NOT NULL,

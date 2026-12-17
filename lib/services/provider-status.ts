@@ -21,6 +21,8 @@ export async function getProviderStatus(userId?: string): Promise<Record<Provide
     openai: { providerId: 'openai', name: 'OpenAI', type: 'cloud', status: 'missing' },
     anthropic: { providerId: 'anthropic', name: 'Anthropic', type: 'cloud', status: 'missing' },
     openrouter: { providerId: 'openrouter', name: 'OpenRouter', type: 'cloud', status: 'missing' },
+    puter: { providerId: 'puter', name: 'Puter (User-Pays AI)', type: 'cloud', status: 'active', keyHint: 'user_pays' },
+    nvidia: { providerId: 'nvidia', name: 'NVIDIA', type: 'cloud', status: 'missing' },
   };
 
   // 1. Process Environment Variable Fallback check
@@ -43,6 +45,10 @@ export async function getProviderStatus(userId?: string): Promise<Record<Provide
   if (process.env.OPENROUTER_API_KEY) {
     result.openrouter.status = 'active';
     result.openrouter.keyHint = 'env_var';
+  }
+  if (process.env.NVIDIA_API_KEY) {
+    result.nvidia.status = 'active';
+    result.nvidia.keyHint = 'env_var';
   }
 
   // 2. Query Supabase User API Keys if userId is provided

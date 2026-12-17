@@ -81,7 +81,7 @@ iteration and before each tool execution.
 
 ### Groq
 - OpenAI-compatible API
-- Tool calls only on certain models (llama-3.3-70b-versatile, mixtral-8x7b)
+- Tool calls on supported models (openai/gpt-oss-120b, openai/gpt-oss-20b, mixtral-8x7b)
 - Lower rate limits than OpenAI
 
 ### OpenRouter

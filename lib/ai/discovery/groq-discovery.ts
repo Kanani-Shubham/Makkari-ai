@@ -27,14 +27,15 @@ export class GroqModelDiscovery implements ProviderModelDiscovery {
       const data = await res.json();
       const rawList: Array<{ id: string; owned_by?: string; active?: boolean }> = data.data || [];
 
-      // Filter text/chat models
+      // Filter text/chat models and exclude deprecated models
       const valid = rawList.filter((m) => {
         const idLower = m.id.toLowerCase();
         return (
           !idLower.includes('whisper') &&
           !idLower.includes('embed') &&
           !idLower.includes('guard') &&
-          !idLower.includes('distil')
+          !idLower.includes('distil') &&
+          !idLower.includes('llama-3.3-70b-versatile')
         );
       });
 
@@ -44,8 +45,8 @@ export class GroqModelDiscovery implements ProviderModelDiscovery {
 
       return valid.map((m) => {
         const idLower = m.id.toLowerCase();
-        const supportsTools = idLower.includes('llama-3.3') || idLower.includes('llama-3.1') || idLower.includes('mixtral') || idLower.includes('gemma2');
-        const isThinking = idLower.includes('r1') || idLower.includes('reason');
+        const supportsNativeTools = idLower.includes('llama-3.3') || idLower.includes('llama-3.1') || idLower.includes('mixtral') || idLower.includes('gpt') || idLower.includes('qwen') || idLower.includes('gemma2');
+        const isThinking = idLower.includes('r1') || idLower.includes('reason') || idLower.includes('gpt-oss');
 
         return {
           id: m.id,
@@ -57,15 +58,15 @@ export class GroqModelDiscovery implements ProviderModelDiscovery {
             streaming: true,
             vision: idLower.includes('vision') || idLower.includes('mllama'),
             reasoning: isThinking,
-            tools: supportsTools,
-            nativeToolCalls: supportsTools,
+            tools: true,
+            nativeToolCalls: supportsNativeTools,
             structuredOutput: true,
           },
-          contextWindow: idLower.includes('3.3') || idLower.includes('3.1') ? 128000 : 32768,
+          contextWindow: idLower.includes('gpt-oss') || idLower.includes('3.3') || idLower.includes('3.1') ? 128000 : 32768,
           maxOutputTokens: 8192,
           availability: 'available',
           source: 'provider_api',
-          badge: idLower.includes('70b') ? 'Ultra Fast' : 'Instant',
+          badge: idLower.includes('120b') ? 'Flagship' : idLower.includes('70b') ? 'Ultra Fast' : 'Instant',
         };
       });
     } catch (err: any) {
@@ -77,15 +78,15 @@ export class GroqModelDiscovery implements ProviderModelDiscovery {
   getStaticFallbackModels(availability: 'available' | 'unavailable' | 'unknown' = 'available', reason?: string): DiscoveredModel[] {
     return [
       {
-        id: 'llama-3.3-70b-versatile',
+        id: 'openai/gpt-oss-120b',
         provider: 'groq',
-        displayName: 'Llama 3.3 70B Versatile',
-        description: '128,000 context tokens • Ultra Fast LPU Inference with Tool Calling',
+        displayName: 'GPT-OSS 120B',
+        description: '128,000 context tokens • High-capability reasoning and tool-use',
         capabilities: {
           text: true,
           streaming: true,
           vision: false,
-          reasoning: false,
+          reasoning: true,
           tools: true,
           nativeToolCalls: true,
           structuredOutput: true,
@@ -95,7 +96,28 @@ export class GroqModelDiscovery implements ProviderModelDiscovery {
         availability,
         availabilityReason: reason,
         source: 'static_fallback',
-        badge: 'Ultra Fast',
+        badge: 'Flagship',
+      },
+      {
+        id: 'openai/gpt-oss-20b',
+        provider: 'groq',
+        displayName: 'GPT-OSS 20B',
+        description: '128,000 context tokens • Ultra Fast reasoning and tool-use',
+        capabilities: {
+          text: true,
+          streaming: true,
+          vision: false,
+          reasoning: true,
+          tools: true,
+          nativeToolCalls: true,
+          structuredOutput: true,
+        },
+        contextWindow: 128000,
+        maxOutputTokens: 8192,
+        availability,
+        availabilityReason: reason,
+        source: 'static_fallback',
+        badge: 'Fast',
       },
       {
         id: 'llama-3.1-8b-instant',

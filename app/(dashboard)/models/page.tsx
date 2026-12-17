@@ -87,16 +87,18 @@ export default function ModelHubPage() {
         }),
       });
 
-      if (saveRes.ok && saveRes.headers.get('content-type')?.includes('application/json')) {
-        const saveData = await saveRes.json();
-        if (!saveData.success) {
-          setValidationError(saveData.error || 'Failed to save encrypted key in database.');
-          setIsValidating(false);
-          return;
+      let saveData: any = null;
+      try {
+        if (saveRes.headers.get('content-type')?.includes('application/json')) {
+          saveData = await saveRes.json();
         }
+      } catch {}
+
+      if (saveRes.ok && saveData?.success) {
         setCustomKey(activeModalProvider, apiKeyInput.trim(), saveData.keyHint);
       } else {
-        setValidationError('Failed to save key. Server returned unexpected response.');
+        const errorMsg = saveData?.error || `Failed to save key (Status ${saveRes.status}): Server returned an error.`;
+        setValidationError(errorMsg);
         setIsValidating(false);
         return;
       }
@@ -256,8 +258,43 @@ export default function ModelHubPage() {
                 </div>
               </div>
 
-              {/* API Key management for cloud providers */}
-              {prov.type === 'cloud' && (
+              {/* Puter User-Pays Info & Session Connect */}
+              {provId === 'puter' && (
+                <div className="pt-3 border-t border-[#E8E5E0]/60 dark:border-[#2E2E2E]/60 flex items-center justify-between">
+                  <div className="flex flex-col">
+                    <span className="text-[10px] font-semibold text-[#1A1A1A] dark:text-[#E5E5E5]">
+                      User-Pays AI (Browser Session)
+                    </span>
+                    <span className="text-[9px] text-[#6B6B6B] dark:text-[#9E9E9E]">
+                      Uses your Puter account allowance • No API key required
+                    </span>
+                  </div>
+
+                  <div className="flex gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={async () => {
+                        try {
+                          const { PuterAdapter } = await import('@/lib/ai/providers/puter');
+                          const signedIn = await PuterAdapter.signIn();
+                          if (signedIn) {
+                            setSuccessMsg('Connected to Puter session.');
+                            setTimeout(() => setSuccessMsg(''), 3000);
+                          }
+                        } catch (err) {
+                          console.error('[PUTER_AUTH]', err);
+                        }
+                      }}
+                    >
+                      Connect Puter
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* API Key management for standard cloud providers */}
+              {prov.type === 'cloud' && provId !== 'puter' && (
                 <div className="pt-3 border-t border-[#E8E5E0]/60 dark:border-[#2E2E2E]/60 flex items-center justify-between">
                   <div className="flex flex-col">
                     <span className="text-[10px] font-semibold text-[#1A1A1A] dark:text-[#E5E5E5]">

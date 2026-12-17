@@ -6,10 +6,14 @@ import {
   listUserMemories,
   updateUserMemory,
   deleteUserMemory,
-  searchUserMemories,
   resolveMemoryConflict,
   forgetMemoryByQuery,
 } from '@/lib/ai/memory/memory-service';
+import {
+  memorySearch,
+  formatMemoryResultsForDebug,
+  formatMemoryResultsForTool,
+} from '@/lib/ai/memory/memory-search';
 
 export interface MemoryExecutorContext {
   supabase: SupabaseClient;
@@ -95,13 +99,19 @@ export async function executeMemoryTool(
         }
 
         const type = args.type || 'other';
+        const explicitFlag = args.isUserExplicit ?? isUserExplicit;
         const result = await resolveMemoryConflict(
           supabase,
           userId,
           type,
           sanitized,
-          isUserExplicit,
-          sourceChatId
+          explicitFlag,
+          sourceChatId,
+          {
+            scope: args.scope,
+            projectName: args.projectName,
+            importance: args.importance,
+          }
         );
 
         return {
@@ -206,15 +216,29 @@ export async function executeMemoryTool(
       case 'search': {
         const query = args.query?.trim() || '';
         const limit = args.limit || 5;
-        const matches = await searchUserMemories(supabase, userId, query, limit);
+        const results = await memorySearch(supabase, {
+          userId,
+          query,
+          projectName: args.projectName,
+          conversationId: args.conversationId || sourceChatId,
+          scope: args.scope,
+          limit,
+        });
+
+        const memories = results.map((r) => r.memory);
+        // Server-side audit log only:
+        console.log('[MEMORY_EXECUTOR] tool search debug:', formatMemoryResultsForDebug(results));
+
+        // Model-safe tool response: strictly content and tags, NO IDs, scores, or timestamps!
+        const modelSafeOutput = formatMemoryResultsForTool(results);
 
         return {
           success: true,
           operation: 'search',
           action: 'found',
-          count: matches.length,
-          memories: matches,
-          message: `Found ${matches.length} matching memory item(s).`,
+          count: memories.length,
+          memories,
+          message: modelSafeOutput,
         };
       }
 

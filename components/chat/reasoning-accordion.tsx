@@ -1,8 +1,5 @@
-'use client';
-
-import React, { useState } from 'react';
-import { ChevronDown, Sparkles } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import React from 'react';
+import { Sparkles } from 'lucide-react';
 
 interface ReasoningAccordionProps {
   summary?: string;
@@ -22,8 +19,6 @@ export function ReasoningAccordion({
     return null;
   }
 
-  const [isOpen, setIsOpen] = useState(false);
-
   // Compute duration label
   const durationLabel = durationMs
     ? durationMs >= 1000
@@ -35,11 +30,7 @@ export function ReasoningAccordion({
     <div className="my-2 select-text">
       <div className="rounded-xl border border-[#E8E5E0] dark:border-[#2E2E2E] bg-[#F7F6F3]/70 dark:bg-[#1A1A1A]/70 overflow-hidden transition-all">
         {/* Accordion Header */}
-        <button
-          type="button"
-          onClick={() => setIsOpen(!isOpen)}
-          className="w-full flex items-center justify-between px-3 py-2 text-xs text-[#6B6B6B] dark:text-[#9E9E9E] hover:text-[#1A1A1A] dark:hover:text-[#E5E5E5] transition-colors cursor-pointer"
-        >
+        <div className="w-full flex items-center justify-between px-3 py-2 text-xs text-[#6B6B6B] dark:text-[#9E9E9E] transition-colors select-none">
           <div className="flex items-center gap-2">
             {isStreaming ? (
               <>
@@ -59,17 +50,8 @@ export function ReasoningAccordion({
             )}
           </div>
 
-          <ChevronDown
-            className={cn('w-3.5 h-3.5 transition-transform duration-200', isOpen && 'transform rotate-180')}
-          />
-        </button>
-
-        {/* Collapsible Content */}
-        {isOpen && summary && (
-          <div className="px-3.5 pb-3 pt-1 border-t border-[#E8E5E0]/60 dark:border-[#2E2E2E]/60 text-xs text-[#6B6B6B] dark:text-[#9E9E9E] leading-relaxed font-sans whitespace-pre-wrap animate-in fade-in duration-150">
-            {summary}
-          </div>
-        )}
+          {/* Metadata pill indicator */}
+        </div>
       </div>
     </div>
   );

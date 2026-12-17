@@ -5,6 +5,7 @@ import { fetchUrlTool } from './builtin/fetch-url';
 import { codeEvalTool } from './builtin/code-eval';
 import { makkariMemoryTool } from './builtin/memory-tool';
 import { makkariArtifactTool } from './builtin/artifact-tool';
+import { allFileTools } from './builtin/file-tools';
 
 export class ToolRegistry {
   private static instance: ToolRegistry;
@@ -28,6 +29,9 @@ export class ToolRegistry {
     this.registerTool(webSearchTool);
     this.registerTool(fetchUrlTool);
     this.registerTool(codeEvalTool);
+    for (const fileTool of allFileTools) {
+      this.registerTool(fileTool);
+    }
   }
 
   public registerTool(tool: ToolDefinition) {

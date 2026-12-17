@@ -1,10 +1,24 @@
 import { SupabaseClient } from '@supabase/supabase-js';
-import { sanitizeMemoryContent } from './memory-service';
+import { sanitizeMemoryContent, getUserMemorySettings, resolveMemoryConflict } from './memory-service';
+import { MemoryType, MemoryScope } from './types';
+import { extractProjectFromContent } from './project-context';
 import { generateChatTitle } from '@/lib/ai/title-generator';
-import { getUserMemorySettings } from './memory-service';
+
+export const MEMORY_AUTO_SAVE_CONFIDENCE_THRESHOLD = 0.85;
+export const MEMORY_AUTO_SAVE_IMPORTANCE_THRESHOLD = 0.70;
+
+interface MemoryCandidate {
+  type: MemoryType;
+  content: string;
+  scope: MemoryScope;
+  projectName?: string | null;
+  confidence: number;
+  importance: number;
+}
 
 /**
  * Extracts a concise 1-2 sentence rolling conversation summary from message transcripts.
+ * Kept strictly as conversation state (Layer 1) rather than permanent memory.
  */
 function extractSummaryFromMessages(messages: { role: string; content: string }[]): string {
   const userPrompts = messages
@@ -17,7 +31,6 @@ function extractSummaryFromMessages(messages: { role: string; content: string }[
   const mainTopic = userPrompts[0];
   const cleanedTopic = sanitizeMemoryContent(mainTopic);
 
-  // Synthesize concise summary
   let summary = `User discussed ${cleanedTopic.slice(0, 120)}`;
   if (userPrompts.length > 1) {
     summary += ` and explored related technical implementation details.`;
@@ -29,19 +42,12 @@ function extractSummaryFromMessages(messages: { role: string; content: string }[
 }
 
 /**
- * Evaluates whether messages contain stable, high-confidence user preferences or project facts.
+ * Evaluates whether messages contain durable, high-confidence user preferences or project facts.
+ * Quality Rule: "If forgetting this information would not meaningfully reduce Makkari's ability
+ * to help the user in future conversations, do not save it."
  */
-function extractMemoryCandidates(messages: { role: string; content: string }[]): {
-  type: 'preference' | 'project' | 'technical_preference';
-  content: string;
-  confidence: number;
-}[] {
-  const candidates: {
-    type: 'preference' | 'project' | 'technical_preference';
-    content: string;
-    confidence: number;
-  }[] = [];
-
+function extractMemoryCandidates(messages: { role: string; content: string }[]): MemoryCandidate[] {
+  const candidates: MemoryCandidate[] = [];
   const userMessages = messages.filter((m) => m.role === 'user');
 
   for (const msg of userMessages) {
@@ -52,23 +58,66 @@ function extractMemoryCandidates(messages: { role: string; content: string }[]):
     if (prefMatch && prefMatch[1]) {
       const prefText = prefMatch[1].trim();
       if (prefText.length >= 4 && prefText.length <= 100) {
+        const detectedProj = extractProjectFromContent(prefText);
         candidates.push({
           type: 'technical_preference',
           content: sanitizeMemoryContent(`User prefers ${prefText}`),
+          scope: detectedProj ? 'project' : 'global',
+          projectName: detectedProj,
           confidence: 0.95,
+          importance: 0.80,
         });
       }
     }
 
-    // 2. Project context signals (e.g. "I am building Makkari", "Working on TalentOS")
-    const projectMatch = text.match(/\b(?:i am building|i'm working on|developing|my project is)\s+([^.!?\n]+)/i);
+    // 2. Project context signals (e.g. "I am building Makkari", "Working on TalenOS")
+    const projectMatch = text.match(/\b(?:i am building|i'm working on|developing|my project is|my startup is)\s+([^.!?\n]+)/i);
     if (projectMatch && projectMatch[1]) {
       const projText = projectMatch[1].trim();
       if (projText.length >= 4 && projText.length <= 100) {
+        const detectedProj = extractProjectFromContent(projText);
         candidates.push({
           type: 'project',
           content: sanitizeMemoryContent(`User is building ${projText}`),
+          scope: 'project',
+          projectName: detectedProj || projText.split(/\s+/)[0],
           confidence: 0.90,
+          importance: 0.85,
+        });
+      }
+    }
+
+    // 3. Technical Decisions & Migrations (e.g. "We decided to use Supabase instead of Firebase")
+    const decisionMatch = text.match(/\b(?:we decided to use|we chose|we decided on|we switched to|we've decided to)\s+([^.!?\n]+)/i);
+    if (decisionMatch && decisionMatch[1]) {
+      const decText = decisionMatch[1].trim();
+      if (decText.length >= 6 && decText.length <= 140) {
+        const detectedProj = extractProjectFromContent(text);
+        const prefix = detectedProj ? `${detectedProj}: ` : '';
+        candidates.push({
+          type: 'decision',
+          content: sanitizeMemoryContent(`${prefix}Decided to use ${decText}`),
+          scope: detectedProj ? 'project' : 'global',
+          projectName: detectedProj,
+          confidence: 0.92,
+          importance: 0.88,
+        });
+      }
+    }
+
+    // 4. Long-term user goals (e.g. "My goal is to launch GovExam AI and TalenOS")
+    const goalMatch = text.match(/\b(?:my goal is to|aiming to|plan to complete|target is to)\s+([^.!?\n]+)/i);
+    if (goalMatch && goalMatch[1]) {
+      const goalText = goalMatch[1].trim();
+      if (goalText.length >= 6 && goalText.length <= 120) {
+        const detectedProj = extractProjectFromContent(goalText);
+        candidates.push({
+          type: 'goal',
+          content: sanitizeMemoryContent(`Goal: ${goalText}`),
+          scope: detectedProj ? 'project' : 'global',
+          projectName: detectedProj,
+          confidence: 0.88,
+          importance: 0.80,
         });
       }
     }
@@ -186,38 +235,29 @@ export async function processPostChatJobs(supabase: SupabaseClient): Promise<num
         const candidates = extractMemoryCandidates(messages);
 
         for (const cand of candidates) {
-          if (cand.confidence < 0.70) continue;
+          if (
+            cand.confidence < MEMORY_AUTO_SAVE_CONFIDENCE_THRESHOLD ||
+            cand.importance < MEMORY_AUTO_SAVE_IMPORTANCE_THRESHOLD
+          ) {
+            continue;
+          }
 
-          // Deduplication: check existing memories
-          const { data: existing } = await supabase
-            .from('user_memories')
-            .select('id, content, confidence')
-            .eq('user_id', chat.user_id)
-            .ilike('content', `%${cand.content.slice(0, 30)}%`);
-
-          if (existing && existing.length > 0) {
-            // Update existing memory
-            await supabase
-              .from('user_memories')
-              .update({
-                content: cand.content,
-                confidence: Math.max(cand.confidence, existing[0].confidence),
-                updated_at: new Date().toISOString(),
-              })
-              .eq('id', existing[0].id);
-          } else {
-            // Insert new AI-learned memory
-            await supabase.from('user_memories').insert({
-              user_id: chat.user_id,
-              type: cand.type,
-              content: cand.content,
-              source: 'ai',
-              source_chat_id: chat.id,
-              confidence: cand.confidence,
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-              last_used_at: new Date().toISOString(),
-            });
+          try {
+            await resolveMemoryConflict(
+              supabase,
+              chat.user_id,
+              cand.type,
+              cand.content,
+              false, // isUserExplicit: false -> source = 'ai' ("✦ Saved by AI")
+              chat.id,
+              {
+                scope: cand.scope,
+                projectName: cand.projectName,
+                importance: cand.importance,
+              }
+            );
+          } catch (candErr) {
+            console.warn('[POST_CHAT_WORKER] Failed to persist memory candidate:', candErr);
           }
         }
       }

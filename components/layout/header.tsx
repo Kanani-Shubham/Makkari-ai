@@ -19,12 +19,12 @@ export function Header({ onToggleSidebar }: HeaderProps) {
   const router = useRouter();
   const pathname = usePathname();
   const { user } = useAuthStore();
-  const { createNewChat, chats, activeChatId } = useChatStore();
+  const { createNewChatOptimistic, chats, activeChatId } = useChatStore();
   const { selectedProvider, selectedModel } = useModelStore();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
-  const handleNewChat = async () => {
-    const newId = await createNewChat(selectedProvider, selectedModel);
+  const handleNewChat = () => {
+    const newId = createNewChatOptimistic(selectedProvider, selectedModel);
     router.push(`/chat/${newId}`);
   };
 
@@ -49,13 +49,7 @@ export function Header({ onToggleSidebar }: HeaderProps) {
           </button>
 
           <div className="flex items-center gap-2 truncate">
-            {currentChat ? (
-              <span className="text-xs font-semibold text-[#1A1A1A] dark:text-[#E5E5E5] tracking-tight truncate max-w-[200px] sm:max-w-xs md:max-w-md">
-                {currentChat.title}
-              </span>
-            ) : (
-              <MakkariLogo variant="horizontal" size="sm" />
-            )}
+            <MakkariLogo variant="horizontal" size="sm" />
           </div>
         </div>
 

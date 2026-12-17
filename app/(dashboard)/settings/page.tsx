@@ -30,15 +30,19 @@ import {
   Edit2,
   Plus,
   ArrowLeft,
+  Volume2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { UserMemory, MemoryType, UserMemorySettings } from '@/lib/ai/memory/types';
 import { SkillsToolsTab } from '@/components/settings/skills-tools-tab';
+import { VoiceSettingsTab } from '@/components/settings/voice-settings-tab';
+import { useSettingsStore } from '@/lib/store/use-settings-store';
 
 type SettingsTab =
   | 'general'
   | 'account'
   | 'personalization'
+  | 'voice'
   | 'models'
   | 'skills'
   | 'storage'
@@ -52,6 +56,7 @@ function SettingsContent() {
   const { user, updateProfile } = useAuthStore();
   const { providers, customKeys } = useModelStore();
   const { chats } = useChatStore();
+  const { reasoningDisplay, setReasoningDisplay } = useSettingsStore();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
@@ -78,6 +83,8 @@ function SettingsContent() {
   const [isAddingMemory, setIsAddingMemory] = useState(false);
   const [newMemoryContent, setNewMemoryContent] = useState('');
   const [newMemoryType, setNewMemoryType] = useState<MemoryType>('preference');
+  const [newMemoryProject, setNewMemoryProject] = useState('');
+  const [showHistory, setShowHistory] = useState(false);
   const [editingMemoryId, setEditingMemoryId] = useState<string | null>(null);
   const [editingMemoryContent, setEditingMemoryContent] = useState('');
 
@@ -87,13 +94,13 @@ function SettingsContent() {
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
 
-  // 1. Fetch memory settings and memory items
+  // 1. Fetch memory settings and memory items (including historical for toggle)
   const loadMemoryData = useCallback(async () => {
     setIsLoadingMemories(true);
     try {
       const [settingsRes, memoriesRes] = await Promise.all([
         fetch('/api/memory/settings'),
-        fetch('/api/memory'),
+        fetch('/api/memory?history=true'),
       ]);
 
       if (settingsRes.ok && settingsRes.headers.get('content-type')?.includes('application/json')) {
@@ -231,12 +238,17 @@ function SettingsContent() {
     if (!newMemoryContent.trim()) return;
 
     try {
+      const proj = newMemoryProject.trim();
+      const scope = proj || newMemoryType === 'project' ? 'project' : 'global';
+
       const res = await fetch('/api/memory', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           type: newMemoryType,
           content: newMemoryContent.trim(),
+          scope,
+          projectName: proj || undefined,
         }),
       });
 
@@ -245,6 +257,7 @@ function SettingsContent() {
         if (data.memory) {
           setMemories((prev) => [data.memory, ...prev]);
           setNewMemoryContent('');
+          setNewMemoryProject('');
           setIsAddingMemory(false);
         }
       }
@@ -302,6 +315,7 @@ function SettingsContent() {
     { id: 'general', label: 'General', icon: Sliders },
     { id: 'account', label: 'Account', icon: User },
     { id: 'personalization', label: 'Personalization & Memory', icon: Sparkles },
+    { id: 'voice', label: 'Voice & Speech', icon: Volume2 },
     { id: 'models', label: 'Models', icon: Zap },
     { id: 'skills', label: 'Skills & Tools', icon: Shield },
     { id: 'storage', label: 'Storage & Usage', icon: HardDrive },
@@ -549,6 +563,63 @@ function SettingsContent() {
                 </div>
               </div>
 
+              {/* Reasoning Display Preference */}
+              <div className="space-y-3 pt-4 border-t border-[#E8E5E0] dark:border-[#2E2E2E]">
+                <div>
+                  <h3 className="text-xs font-semibold text-[#1A1A1A] dark:text-[#E5E5E5]">Reasoning & Thinking Display</h3>
+                  <p className="text-[11px] text-[#6B6B6B] dark:text-[#9E9E9E]">
+                    Control how model reasoning summaries and thinking states are presented in chat.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3 max-w-md" suppressHydrationWarning>
+                  <button
+                    suppressHydrationWarning
+                    type="button"
+                    onClick={() => setReasoningDisplay('auto')}
+                    className={cn(
+                      'flex flex-col items-center justify-center p-3 rounded-2xl border text-xs transition-all cursor-pointer min-h-[52px]',
+                      reasoningDisplay === 'auto'
+                        ? 'border-[#D97757] bg-[#D97757]/10 text-[#D97757] font-semibold'
+                        : 'border-[#E8E5E0] dark:border-[#2E2E2E] bg-white dark:bg-[#242424] text-[#1A1A1A] dark:text-[#E5E5E5]'
+                    )}
+                  >
+                    <span className="font-medium">Auto</span>
+                    <span className="text-[10px] text-[#888] dark:text-[#AAA]">Smart (Recommended)</span>
+                  </button>
+
+                  <button
+                    suppressHydrationWarning
+                    type="button"
+                    onClick={() => setReasoningDisplay('always')}
+                    className={cn(
+                      'flex flex-col items-center justify-center p-3 rounded-2xl border text-xs transition-all cursor-pointer min-h-[52px]',
+                      reasoningDisplay === 'always'
+                        ? 'border-[#D97757] bg-[#D97757]/10 text-[#D97757] font-semibold'
+                        : 'border-[#E8E5E0] dark:border-[#2E2E2E] bg-white dark:bg-[#242424] text-[#1A1A1A] dark:text-[#E5E5E5]'
+                    )}
+                  >
+                    <span className="font-medium">Always</span>
+                    <span className="text-[10px] text-[#888] dark:text-[#AAA]">Always show summary</span>
+                  </button>
+
+                  <button
+                    suppressHydrationWarning
+                    type="button"
+                    onClick={() => setReasoningDisplay('never')}
+                    className={cn(
+                      'flex flex-col items-center justify-center p-3 rounded-2xl border text-xs transition-all cursor-pointer min-h-[52px]',
+                      reasoningDisplay === 'never'
+                        ? 'border-[#D97757] bg-[#D97757]/10 text-[#D97757] font-semibold'
+                        : 'border-[#E8E5E0] dark:border-[#2E2E2E] bg-white dark:bg-[#242424] text-[#1A1A1A] dark:text-[#E5E5E5]'
+                    )}
+                  >
+                    <span className="font-medium">Never</span>
+                    <span className="text-[10px] text-[#888] dark:text-[#AAA]">Clean answers only</span>
+                  </button>
+                </div>
+              </div>
+
               <div className="flex justify-end pt-4">
                 <Button variant="primary" type="submit">
                   Save General Settings
@@ -655,199 +726,264 @@ function SettingsContent() {
 
               {/* Memory Management Section */}
               <div className="space-y-4 pt-4 border-t border-[#E8E5E0] dark:border-[#2E2E2E]">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-xs font-semibold text-[#1A1A1A] dark:text-[#E5E5E5]">
-                      What Makkari Remembers ({memories.length})
-                    </h3>
-                    <p className="text-[11px] text-[#6B6B6B] dark:text-[#9E9E9E]">
-                      View, edit, or delete persistent knowledge about your workflow and preferences.
-                    </p>
-                  </div>
+                {(() => {
+                  const activeMemories = memories.filter((m) => !m.status || m.status === 'active');
+                  const historicalMemories = memories.filter(
+                    (m) => m.status === 'superseded' || m.status === 'archived'
+                  );
+                  const displayedMemories = showHistory ? memories : activeMemories;
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setIsAddingMemory(!isAddingMemory)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-[#D97757] text-white text-xs font-semibold hover:bg-[#C66345] transition-all cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Add Memory</span>
-                    </button>
-                  </div>
-                </div>
+                  return (
+                    <>
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <h3 className="text-xs font-semibold text-[#1A1A1A] dark:text-[#E5E5E5]">
+                            What Makkari Remembers ({activeMemories.length})
+                          </h3>
+                          <p className="text-[11px] text-[#6B6B6B] dark:text-[#9E9E9E]">
+                            View, edit, or delete persistent knowledge about your workflow and preferences.
+                          </p>
+                        </div>
 
-                {/* Add Memory Form Modal / Inline */}
-                {isAddingMemory && (
-                  <form
-                    onSubmit={handleAddMemory}
-                    className="p-4 rounded-2xl bg-white dark:bg-[#242424] border border-[#D97757] space-y-3 animate-in fade-in"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-[#1A1A1A] dark:text-[#E5E5E5]">
-                        Add New Memory
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setIsAddingMemory(false)}
-                        className="text-xs text-[#6B6B6B] hover:text-[#1A1A1A]"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-[11px] font-semibold text-[#6B6B6B] dark:text-[#9E9E9E] block mb-1">
-                          Category Type
-                        </label>
-                        <select
-                          value={newMemoryType}
-                          onChange={(e) => setNewMemoryType(e.target.value as MemoryType)}
-                          className="w-full text-xs p-2 rounded-xl bg-[#F7F6F3] dark:bg-[#181818] border border-[#E8E5E0] dark:border-[#2E2E2E] text-[#1A1A1A] dark:text-[#E5E5E5] focus:outline-none"
-                        >
-                          <option value="preference">Preference</option>
-                          <option value="technical_preference">Technical Preference</option>
-                          <option value="project">Project</option>
-                          <option value="goal">Goal</option>
-                          <option value="workflow">Workflow</option>
-                          <option value="profile">Profile</option>
-                          <option value="other">Other</option>
-                        </select>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setIsAddingMemory(!isAddingMemory)}
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-[#D97757] text-white text-xs font-semibold hover:bg-[#C66345] transition-all cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Add Memory</span>
+                          </button>
+                        </div>
                       </div>
-                    </div>
 
-                    <div>
-                      <label className="text-[11px] font-semibold text-[#6B6B6B] dark:text-[#9E9E9E] block mb-1">
-                        Memory Content
-                      </label>
-                      <input
-                        type="text"
-                        value={newMemoryContent}
-                        onChange={(e) => setNewMemoryContent(e.target.value)}
-                        placeholder="e.g. User prefers concise TypeScript examples without excessive boilerplate."
-                        className="w-full text-xs p-2.5 rounded-xl bg-[#F7F6F3] dark:bg-[#181818] border border-[#E8E5E0] dark:border-[#2E2E2E] text-[#1A1A1A] dark:text-[#E5E5E5] placeholder-[#9E9E9E] focus:outline-none focus:border-[#D97757]"
-                      />
-                    </div>
-
-                    <div className="flex justify-end gap-2 pt-1">
-                      <Button variant="primary" size="sm" type="submit">
-                        Save Memory
-                      </Button>
-                    </div>
-                  </form>
-                )}
-
-                {/* Memory Items List */}
-                {isLoadingMemories ? (
-                  <div className="py-8 text-center text-xs text-[#6B6B6B] flex items-center justify-center gap-2">
-                    <Loader2 className="w-4 h-4 animate-spin text-[#D97757]" />
-                    <span>Loading memories...</span>
-                  </div>
-                ) : memories.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-[#9E9E9E] italic rounded-2xl bg-[#F7F6F3] dark:bg-[#242424] border border-[#E8E5E0] dark:border-[#2E2E2E]">
-                    No saved memories yet. Makkari will learn preferences as you chat, or you can add one above.
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {memories.map((mem) => {
-                      const isEditing = editingMemoryId === mem.id;
-                      return (
-                        <div
-                          key={mem.id}
-                          className="p-3.5 rounded-2xl bg-white dark:bg-[#242424] border border-[#E8E5E0] dark:border-[#2E2E2E] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      {/* Add Memory Form Modal / Inline */}
+                      {isAddingMemory && (
+                        <form
+                          onSubmit={handleAddMemory}
+                          className="p-4 rounded-2xl bg-white dark:bg-[#242424] border border-[#D97757] space-y-3 animate-in fade-in"
                         >
-                          {isEditing ? (
-                            <div className="flex-1 flex items-center gap-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-[#1A1A1A] dark:text-[#E5E5E5]">
+                              Add New Memory
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setIsAddingMemory(false)}
+                              className="text-xs text-[#6B6B6B] hover:text-[#1A1A1A]"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="text-[11px] font-semibold text-[#6B6B6B] dark:text-[#9E9E9E] block mb-1">
+                                Category Type
+                              </label>
+                              <select
+                                value={newMemoryType}
+                                onChange={(e) => setNewMemoryType(e.target.value as MemoryType)}
+                                className="w-full text-xs p-2 rounded-xl bg-[#F7F6F3] dark:bg-[#181818] border border-[#E8E5E0] dark:border-[#2E2E2E] text-[#1A1A1A] dark:text-[#E5E5E5] focus:outline-none"
+                              >
+                                <option value="preference">Preference</option>
+                                <option value="technical_preference">Technical Preference</option>
+                                <option value="project">Project Context</option>
+                                <option value="decision">Decision</option>
+                                <option value="instruction">Instruction</option>
+                                <option value="goal">Goal</option>
+                                <option value="workflow">Workflow</option>
+                                <option value="profile">Profile</option>
+                                <option value="fact">Fact</option>
+                                <option value="relationship">Relationship</option>
+                                <option value="other">Other</option>
+                              </select>
+                            </div>
+
+                            <div>
+                              <label className="text-[11px] font-semibold text-[#6B6B6B] dark:text-[#9E9E9E] block mb-1">
+                                Project Scope (Optional)
+                              </label>
                               <input
                                 type="text"
-                                value={editingMemoryContent}
-                                onChange={(e) => setEditingMemoryContent(e.target.value)}
-                                className="w-full text-xs p-2 rounded-xl bg-[#F7F6F3] dark:bg-[#181818] border border-[#D97757] text-[#1A1A1A] dark:text-[#E5E5E5] focus:outline-none"
+                                value={newMemoryProject}
+                                onChange={(e) => setNewMemoryProject(e.target.value)}
+                                placeholder="e.g. TalenOS, Makkari, GovExam"
+                                className="w-full text-xs p-2 rounded-xl bg-[#F7F6F3] dark:bg-[#181818] border border-[#E8E5E0] dark:border-[#2E2E2E] text-[#1A1A1A] dark:text-[#E5E5E5] placeholder-[#9E9E9E] focus:outline-none"
                               />
-                              <Button
-                                size="sm"
-                                variant="primary"
-                                onClick={() => handleSaveMemoryEdit(mem.id)}
-                              >
-                                Save
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => setEditingMemoryId(null)}
-                              >
-                                Cancel
-                              </Button>
                             </div>
-                          ) : (
-                            <>
-                              <div className="space-y-1">
-                                <p className="text-xs text-[#1A1A1A] dark:text-[#E5E5E5] font-medium">
-                                  {mem.content}
-                                </p>
-                                <div className="flex items-center gap-2">
-                                  <span className="text-[10px] uppercase font-semibold text-[#6B6B6B] dark:text-[#9E9E9E] bg-[#F7F6F3] dark:bg-[#181818] px-2 py-0.5 rounded-md border border-[#E8E5E0] dark:border-[#333333]">
-                                    {mem.type.replace('_', ' ')}
-                                  </span>
-                                  <span
-                                    className={cn(
-                                      'text-[10px] font-semibold px-2 py-0.5 rounded-md',
-                                      mem.source === 'user'
-                                        ? 'bg-[#D97757]/10 text-[#D97757]'
-                                        : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                                    )}
-                                  >
-                                    {mem.source === 'user' ? 'Added by you' : 'Learned by Makkari'}
-                                  </span>
-                                </div>
-                              </div>
+                          </div>
 
-                              <div className="flex items-center gap-1 shrink-0 self-end sm:self-center">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingMemoryId(mem.id);
-                                    setEditingMemoryContent(mem.content);
-                                  }}
-                                  title="Edit memory"
-                                  className="p-1.5 rounded-xl text-[#6B6B6B] dark:text-[#9E9E9E] hover:text-[#1A1A1A] dark:hover:text-[#E5E5E5] hover:bg-[#F7F6F3] dark:hover:bg-[#181818] transition-colors"
-                                >
-                                  <Edit2 className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteMemory(mem.id)}
-                                  title="Delete memory"
-                                  className="p-1.5 rounded-xl text-[#6B6B6B] dark:text-[#9E9E9E] hover:text-[#C94B4B] hover:bg-[#C94B4B]/10 transition-colors"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </>
-                          )}
+                          <div>
+                            <label className="text-[11px] font-semibold text-[#6B6B6B] dark:text-[#9E9E9E] block mb-1">
+                              Memory Content
+                            </label>
+                            <input
+                              type="text"
+                              value={newMemoryContent}
+                              onChange={(e) => setNewMemoryContent(e.target.value)}
+                              placeholder="e.g. TalenOS uses Supabase for database and authentication."
+                              className="w-full text-xs p-2.5 rounded-xl bg-[#F7F6F3] dark:bg-[#181818] border border-[#E8E5E0] dark:border-[#2E2E2E] text-[#1A1A1A] dark:text-[#E5E5E5] placeholder-[#9E9E9E] focus:outline-none focus:border-[#D97757]"
+                            />
+                          </div>
+
+                          <div className="flex justify-end gap-2 pt-1">
+                            <Button variant="primary" size="sm" type="submit">
+                              Save Memory
+                            </Button>
+                          </div>
+                        </form>
+                      )}
+
+                      {/* Memory Items List */}
+                      {isLoadingMemories ? (
+                        <div className="py-8 text-center text-xs text-[#6B6B6B] flex items-center justify-center gap-2">
+                          <Loader2 className="w-4 h-4 animate-spin text-[#D97757]" />
+                          <span>Loading memories...</span>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
+                      ) : displayedMemories.length === 0 ? (
+                        <div className="py-8 text-center text-xs text-[#9E9E9E] italic rounded-2xl bg-[#F7F6F3] dark:bg-[#242424] border border-[#E8E5E0] dark:border-[#2E2E2E]">
+                          No saved memories yet. Makkari will learn preferences as you chat, or you can add one above.
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {displayedMemories.map((mem) => {
+                            const isEditing = editingMemoryId === mem.id;
+                            const isSuperseded = mem.status === 'superseded';
 
-                {/* Batch Clear Controls */}
-                {memories.length > 0 && (
-                  <div className="flex justify-end pt-2">
-                    <button
-                      type="button"
-                      onClick={handleClearMemories}
-                      className="text-xs text-[#C94B4B] font-semibold hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Clear All Memories</span>
-                    </button>
-                  </div>
-                )}
+                            return (
+                              <div
+                                key={mem.id}
+                                className={cn(
+                                  'p-3.5 rounded-2xl bg-white dark:bg-[#242424] border flex flex-col sm:flex-row sm:items-center justify-between gap-3',
+                                  isSuperseded
+                                    ? 'border-zinc-200 dark:border-zinc-800 opacity-60'
+                                    : 'border-[#E8E5E0] dark:border-[#2E2E2E]'
+                                )}
+                              >
+                                {isEditing ? (
+                                  <div className="flex-1 flex items-center gap-2">
+                                    <input
+                                      type="text"
+                                      value={editingMemoryContent}
+                                      onChange={(e) => setEditingMemoryContent(e.target.value)}
+                                      className="w-full text-xs p-2 rounded-xl bg-[#F7F6F3] dark:bg-[#181818] border border-[#D97757] text-[#1A1A1A] dark:text-[#E5E5E5] focus:outline-none"
+                                    />
+                                    <Button
+                                      size="sm"
+                                      variant="primary"
+                                      onClick={() => handleSaveMemoryEdit(mem.id)}
+                                    >
+                                      Save
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="secondary"
+                                      onClick={() => setEditingMemoryId(null)}
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div className="space-y-1">
+                                      <p className="text-xs text-[#1A1A1A] dark:text-[#E5E5E5] font-medium">
+                                        {mem.content}
+                                      </p>
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-[10px] uppercase font-semibold text-[#6B6B6B] dark:text-[#9E9E9E] bg-[#F7F6F3] dark:bg-[#181818] px-2 py-0.5 rounded-md border border-[#E8E5E0] dark:border-[#333333]">
+                                          {mem.type.replace('_', ' ')}
+                                        </span>
+
+                                        <span className="text-[10px] uppercase font-semibold text-[#6B6B6B] dark:text-[#9E9E9E] bg-[#F7F6F3] dark:bg-[#181818] px-2 py-0.5 rounded-md border border-[#E8E5E0] dark:border-[#333333]">
+                                          {mem.project_name
+                                            ? `PROJECT · ${mem.project_name.toUpperCase()}`
+                                            : (mem.scope || 'GLOBAL').toUpperCase()}
+                                        </span>
+
+                                        <span
+                                          className={cn(
+                                            'text-[10px] font-semibold px-2 py-0.5 rounded-md flex items-center gap-1',
+                                            mem.source === 'user'
+                                              ? 'bg-[#D97757]/10 text-[#D97757]'
+                                              : 'bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                                          )}
+                                        >
+                                          {mem.source === 'user' ? '👤 Added by you' : '✦ Saved by AI'}
+                                        </span>
+
+                                        {isSuperseded && (
+                                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-zinc-200 dark:bg-zinc-800 text-zinc-500">
+                                            Superseded
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    <div className="flex items-center gap-1 shrink-0 self-end sm:self-center">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingMemoryId(mem.id);
+                                          setEditingMemoryContent(mem.content);
+                                        }}
+                                        title="Edit memory"
+                                        className="p-1.5 rounded-xl text-[#6B6B6B] dark:text-[#9E9E9E] hover:text-[#1A1A1A] dark:hover:text-[#E5E5E5] hover:bg-[#F7F6F3] dark:hover:bg-[#181818] transition-colors"
+                                      >
+                                        <Edit2 className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteMemory(mem.id)}
+                                        title="Delete memory"
+                                        className="p-1.5 rounded-xl text-[#6B6B6B] dark:text-[#9E9E9E] hover:text-[#C94B4B] hover:bg-[#C94B4B]/10 transition-colors"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Memory History Toggle */}
+                      {historicalMemories.length > 0 && (
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setShowHistory(!showHistory)}
+                            className="text-xs text-[#6B6B6B] dark:text-[#9E9E9E] hover:text-[#1A1A1A] dark:hover:text-[#E5E5E5] font-medium flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            {showHistory ? 'Hide history' : `Show memory history (${historicalMemories.length})`}
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Batch Clear Controls */}
+                      {activeMemories.length > 0 && (
+                        <div className="flex justify-end pt-2">
+                          <button
+                            type="button"
+                            onClick={handleClearMemories}
+                            className="text-xs text-[#C94B4B] font-semibold hover:underline flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Clear All Memories</span>
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             </div>
           )}
+
+          {/* TAB: VOICE & SPEECH */}
+          {activeTab === 'voice' && <VoiceSettingsTab />}
 
           {/* TAB 4: MODELS */}
           {activeTab === 'models' && (

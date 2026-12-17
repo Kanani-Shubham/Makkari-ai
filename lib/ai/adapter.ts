@@ -5,6 +5,8 @@ import { GroqAdapter } from './providers/groq';
 import { OpenRouterAdapter } from './providers/openrouter';
 import { OpenAIAdapter } from './providers/openai';
 import { AnthropicAdapter } from './providers/anthropic';
+import { PuterAdapter } from './providers/puter';
+import { NvidiaProviderAdapter } from './providers/nvidia';
 
 const adapters: Record<ProviderId, ProviderAdapter> = {
   ollama: new OllamaAdapter(),
@@ -13,6 +15,8 @@ const adapters: Record<ProviderId, ProviderAdapter> = {
   openrouter: new OpenRouterAdapter(),
   openai: new OpenAIAdapter(),
   anthropic: new AnthropicAdapter(),
+  puter: new PuterAdapter(),
+  nvidia: new NvidiaProviderAdapter(),
 };
 
 export function getAIProvider(providerId: ProviderId): ProviderAdapter {

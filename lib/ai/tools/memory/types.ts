@@ -1,4 +1,4 @@
-import { MemoryType, MemorySource, UserMemory } from '@/lib/ai/memory/types';
+import { MemoryType, MemoryScope, MemorySource, UserMemory } from '@/lib/ai/memory/types';
 
 export type MemoryToolOperation = 'remember' | 'forget' | 'update' | 'search' | 'list';
 
@@ -6,9 +6,13 @@ export interface MemoryRememberArgs {
   operation: 'remember';
   content: string;
   type?: MemoryType;
+  scope?: MemoryScope;
+  projectName?: string | null;
+  importance?: number;
   reason?: string;
   source?: MemorySource;
   sourceChatId?: string | null;
+  isUserExplicit?: boolean;
 }
 
 export interface MemoryForgetArgs {
@@ -27,6 +31,9 @@ export interface MemoryUpdateArgs {
 export interface MemorySearchArgs {
   operation: 'search';
   query: string;
+  projectName?: string | null;
+  conversationId?: string | null;
+  scope?: MemoryScope;
   limit?: number;
 }
 

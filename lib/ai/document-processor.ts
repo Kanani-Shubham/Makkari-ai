@@ -99,9 +99,18 @@ export function formatAttachmentsForModel(
     if (att.kind === 'image' && model.capabilities.vision) {
       multimodal.push(att);
     } else {
-      textSummaries.push(
-        `[Attached File: ${att.name} (${(att.size / 1024).toFixed(1)} KB, type: ${att.mimeType})]`
-      );
+      const intel = att.intelligence;
+      const rows = intel?.metadata.rowCount;
+      const cols = intel?.metadata.columnCount;
+      const details = rows !== undefined && cols !== undefined
+        ? ` (${rows} rows, ${cols} columns, ${(att.size / 1024).toFixed(1)} KB)`
+        : ` (${(att.size / 1024).toFixed(1)} KB, type: ${att.mimeType})`;
+
+      let summaryText = `[Attached File: ${att.name}${details}]`;
+      if (intel?.summary) {
+        summaryText += `\nSummary: ${intel.summary}`;
+      }
+      textSummaries.push(summaryText);
     }
   }
 

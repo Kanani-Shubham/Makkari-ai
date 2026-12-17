@@ -68,7 +68,7 @@ async function runThinkingAndMcpRuntimeTestSuite() {
     const state = createTurnState({
       conversationId: 'test-t1',
       userId: 'test-user',
-      initialMessages: [{ role: 'user', content: 'Hello' }],
+      initialMessages: [{ role: 'user', content: 'Explain quantum computing in detail and derive equations' }],
       model: null,
       abortController: new AbortController(),
       environment: 'development',
@@ -77,8 +77,8 @@ async function runThinkingAndMcpRuntimeTestSuite() {
     await queryEngine.executeTurn({
       state,
       providerId: 'groq',
-      modelId: 'llama-3.3-70b-versatile',
-      messages: [{ role: 'user', content: 'Hello' }],
+      modelId: 'openai/gpt-oss-120b',
+      messages: [{ role: 'user', content: 'Explain quantum computing in detail and derive equations' }],
       eventBus,
     });
 
@@ -127,7 +127,7 @@ async function runThinkingAndMcpRuntimeTestSuite() {
     await queryEngine.executeTurn({
       state,
       providerId: 'groq',
-      modelId: 'llama-3.3-70b-versatile',
+      modelId: 'openai/gpt-oss-120b',
       messages: [{ role: 'user', content: 'Fetch https://example.com' }],
       eventBus,
       toolContext: { chatId: 'test-t2' },
@@ -186,7 +186,7 @@ async function runThinkingAndMcpRuntimeTestSuite() {
     await queryEngine.executeTurn({
       state,
       providerId: 'groq',
-      modelId: 'llama-3.3-70b-versatile',
+      modelId: 'openai/gpt-oss-120b',
       messages: [{ role: 'user', content: 'Calculate 25 * 4' }],
       eventBus,
       toolContext: { chatId: 'test-t3' },
@@ -242,7 +242,7 @@ async function runThinkingAndMcpRuntimeTestSuite() {
     await queryEngine.executeTurn({
       state,
       providerId: 'groq',
-      modelId: 'llama-3.3-70b-versatile',
+      modelId: 'openai/gpt-oss-120b',
       messages: [{ role: 'user', content: 'Calculate invalid syntax' }],
       eventBus,
       toolContext: { chatId: 'test-t4' },
@@ -284,7 +284,7 @@ async function runThinkingAndMcpRuntimeTestSuite() {
     await queryEngine.executeTurn({
       state,
       providerId: 'groq',
-      modelId: 'llama-3.3-70b-versatile',
+      modelId: 'openai/gpt-oss-120b',
       messages: [{ role: 'user', content: 'Cancel me' }],
       eventBus,
     });
@@ -393,7 +393,7 @@ async function runThinkingAndMcpRuntimeTestSuite() {
     await queryEngine.executeTurn({
       state,
       providerId: 'groq',
-      modelId: 'llama-3.3-70b-versatile',
+      modelId: 'openai/gpt-oss-120b',
       messages: [{ role: 'user', content: 'Fetch URL' }],
       eventBus,
       toolContext: { chatId: 'test-t8' },
@@ -433,12 +433,12 @@ async function runThinkingAndMcpRuntimeTestSuite() {
     await queryEngine.executeTurn({
       state,
       providerId: 'groq',
-      modelId: 'llama-3.3-70b-versatile',
+      modelId: 'openai/gpt-oss-120b',
       messages: [{ role: 'user', content: 'Hi' }],
       eventBus,
     });
 
-    test('QueryEngine forwarded exact model "llama-3.3-70b-versatile" to provider adapter', receivedModelInAdapter === 'llama-3.3-70b-versatile');
+    test('QueryEngine forwarded exact model "openai/gpt-oss-120b" to provider adapter', receivedModelInAdapter === 'openai/gpt-oss-120b');
   }
 
   // -------------------------------------------------------------

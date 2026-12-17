@@ -11,12 +11,21 @@ import { ChatBox } from '@/components/chat/chat-box';
 import { ActionPills } from '@/components/chat/action-pills';
 import { Card } from '@/components/ui/card';
 import { formatDate } from '@/lib/utils';
+import { ChatAttachment } from '@/lib/ai/types';
+import { uploadAttachmentsToServer } from '@/lib/files/attachment-upload-client';
 import Link from 'next/link';
 
 export default function HomePage() {
   const router = useRouter();
   const { user } = useAuthStore();
-  const { chats, createNewChat, addMessage, loadChatsFromSupabase } = useChatStore();
+  const {
+    chats,
+    createNewChat,
+    createNewChatOptimistic,
+    addMessage,
+    addMessageOptimistic,
+    loadChatsFromSupabase,
+  } = useChatStore();
   const { selectedProvider, selectedModel } = useModelStore();
 
   const [initialPrompt, setInitialPrompt] = useState('');
@@ -32,13 +41,51 @@ export default function HomePage() {
     return 'Good evening';
   };
 
-  const handleStartChat = async (promptText: string) => {
-    const newId = await createNewChat(selectedProvider, selectedModel);
-    await addMessage(newId, {
-      role: 'user',
-      content: promptText,
-    });
-    router.push(`/chat/${newId}`);
+  const handleStartChat = async (promptText: string, attachments?: ChatAttachment[]) => {
+    const hasRawFiles =
+      attachments &&
+      attachments.some((a) => (a as any)?.rawFile instanceof File);
+
+    if (hasRawFiles) {
+      // Attachment path: create chat first to associate file uploads
+      const newId = await createNewChat(selectedProvider, selectedModel);
+      let readyAttachments = attachments;
+
+      const rawFiles = attachments!
+        .map((a) => (a as any).rawFile)
+        .filter((f): f is File => f instanceof File);
+
+      if (rawFiles.length > 0) {
+        try {
+          const uploaded = await uploadAttachmentsToServer({
+            files: rawFiles,
+            chatId: newId,
+          });
+          readyAttachments = uploaded;
+        } catch (uploadErr) {
+          console.error('[HOME_CHAT_START] Attachment upload failed:', uploadErr);
+        }
+      }
+
+      await addMessage(newId, {
+        role: 'user',
+        content: promptText,
+        attachments: readyAttachments,
+      });
+
+      router.push(`/chat/${newId}`);
+    } else {
+      // FAST PATH: Instant optimistic navigation (<5ms)
+      const newId = createNewChatOptimistic(selectedProvider, selectedModel);
+
+      addMessageOptimistic(newId, {
+        role: 'user',
+        content: promptText,
+        attachments,
+      });
+
+      router.push(`/chat/${newId}`);
+    }
   };
 
   const recentChats = chats.slice(0, 4);

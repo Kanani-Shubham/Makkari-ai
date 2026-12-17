@@ -38,7 +38,10 @@ function applyThemeToDOM(theme: 'light' | 'dark' | 'system') {
   }
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+let inFlightLoadProfile: Promise<void> | null = null;
+let lastProfileLoadTime = 0;
+
+export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   isAuthenticated: false,
   isLoading: true,
@@ -48,31 +51,44 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ user, isAuthenticated: !!user, isLoading: false });
   },
 
-  // Load real profile from Supabase & Apply theme
+  // Load real profile from Supabase & Apply theme (with deduplication & TTL caching)
   loadUserProfileFromSupabase: async () => {
-    set({ isLoading: true });
-    try {
-      const res = await fetch('/api/profile');
-      if (res.ok) {
-        const contentType = res.headers.get('content-type') || '';
-        if (contentType.includes('application/json')) {
-          const data = await res.json();
-          if (data.profile) {
-            if (data.profile.theme) {
-              applyThemeToDOM(data.profile.theme);
+    if (inFlightLoadProfile) {
+      return inFlightLoadProfile;
+    }
+    if (Date.now() - lastProfileLoadTime < 15000 && get().user !== null) {
+      return;
+    }
+
+    inFlightLoadProfile = (async () => {
+      set({ isLoading: true });
+      try {
+        const res = await fetch('/api/profile');
+        if (res.ok) {
+          const contentType = res.headers.get('content-type') || '';
+          if (contentType.includes('application/json')) {
+            const data = await res.json();
+            if (data.profile) {
+              if (data.profile.theme) {
+                applyThemeToDOM(data.profile.theme);
+              }
+              set({ user: data.profile, isAuthenticated: true });
+              lastProfileLoadTime = Date.now();
+              return;
             }
-            set({ user: data.profile, isAuthenticated: true });
-            return;
           }
         }
+        set({ user: null, isAuthenticated: false });
+      } catch (err) {
+        console.error('[AUTH_STORE] Error loading profile from Supabase:', err);
+        set({ user: null, isAuthenticated: false });
+      } finally {
+        set({ isLoading: false });
+        inFlightLoadProfile = null;
       }
-      set({ user: null, isAuthenticated: false });
-    } catch (err) {
-      console.error('[AUTH_STORE] Error loading profile from Supabase:', err);
-      set({ user: null, isAuthenticated: false });
-    } finally {
-      set({ isLoading: false });
-    }
+    })();
+
+    return inFlightLoadProfile;
   },
 
   // Update profile in Supabase & Zustand

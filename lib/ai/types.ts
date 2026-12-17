@@ -2,7 +2,7 @@
 
 export type ProviderType = 'local' | 'cloud';
 
-export type ProviderId = 'gemini' | 'ollama' | 'groq' | 'openrouter' | 'openai' | 'anthropic';
+export type ProviderId = 'gemini' | 'ollama' | 'groq' | 'openrouter' | 'openai' | 'anthropic' | 'puter' | 'nvidia';
 
 export type ProviderStatus =
   | 'connected'
@@ -82,7 +82,25 @@ export interface MakkariModel {
 // Stream Events & Reasoning
 // -------------------------------------------------------------
 
-export type ReasoningVisibility = 'summary' | 'text' | 'encrypted' | 'hidden';
+export type ReasoningVisibility = 'summary' | 'text' | 'encrypted' | 'hidden' | 'internal';
+
+export type ReasoningStatus = 'none' | 'thinking' | 'completed' | 'unavailable';
+
+export interface ReasoningData {
+  status: ReasoningStatus;
+  durationMs?: number;
+  summary?: string;
+  source: 'provider_summary' | 'generated_summary' | 'task_summary' | 'none';
+  safeToDisplay: boolean;
+  events?: Array<{
+    type: 'status' | 'tool' | 'skill' | 'mcp' | 'artifact';
+    text: string;
+    name?: string;
+    status?: 'started' | 'completed' | 'failed';
+    timestamp?: number;
+  }>;
+  provider?: string;
+}
 
 export interface ProviderReasoningMetadata {
   provider: string;
@@ -94,6 +112,7 @@ export interface ReasoningEvent {
   content?: string;
   summary?: string;
   provider: string;
+  safeToDisplay?: boolean;
   metadata?: Record<string, unknown>;
 }
 
@@ -115,6 +134,18 @@ export type ChatChunk =
   | {
       type: 'text';
       content: string;
+    }
+  | {
+      type: 'image';
+      images: Array<{
+        index: number;
+        data?: string;
+        url?: string;
+        mimeType: string;
+        altText?: string;
+        width?: number;
+        height?: number;
+      }>;
     }
   | {
       type: 'tool_call';
@@ -145,16 +176,20 @@ export interface ChatAttachment {
   mimeType: string;
   size: number;
   storagePath: string; // ${userId}/chats/${chatId}/${attachmentId}
+  bucket?: string;
   url?: string;
+  alt?: string;
   content?: string;
   width?: number;
   height?: number;
   kind: 'image' | 'file' | 'code' | 'spreadsheet';
-  status: 'uploading' | 'uploaded' | 'error';
+  status: 'uploading' | 'uploaded' | 'ready' | 'error';
   processing?: {
     status: 'pending' | 'processing' | 'ready' | 'error';
     extracted: boolean;
   };
+  intelligence?: import('@/lib/files/file-intelligence').FileIntelligence;
+  rawFile?: File;
 }
 
 // -------------------------------------------------------------
@@ -172,9 +207,11 @@ export interface ChatMessage {
   metadata?: {
     reasoning?: {
       available: boolean;
+      status?: ReasoningStatus;
       durationMs?: number;
       provider?: string;
       summary?: string;
+      safeToDisplay?: boolean;
       events?: Array<{
         type: 'status' | 'tool' | 'skill' | 'mcp' | 'artifact';
         text: string;
@@ -198,6 +235,37 @@ export interface ChatRequest {
   temperature?: number;
   reasoningEffort?: string;
   abortSignal?: AbortSignal;
+}
+
+// -------------------------------------------------------------
+// Canonical Model Input Architecture
+// -------------------------------------------------------------
+
+export interface ModelAttachmentContext {
+  id: string;
+  name: string;
+  mimeType: string;
+  sourceType: string;
+  category: string;
+  content?: string;
+  extractedText?: string;
+  structuredData?: unknown;
+  metadata?: {
+    pageCount?: number;
+    rowCount?: number;
+    columnCount?: number;
+    wordCount?: number;
+    lineCount?: number;
+    isPasted?: boolean;
+    [key: string]: unknown;
+  };
+}
+
+export interface ModelInput {
+  systemInstructions: string;
+  conversation: ChatMessage[];
+  userRequest: string;
+  attachments: ModelAttachmentContext[];
 }
 
 // -------------------------------------------------------------

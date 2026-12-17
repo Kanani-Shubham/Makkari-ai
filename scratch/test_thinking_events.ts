@@ -62,7 +62,7 @@ async function runThinkingEventsTestSuite() {
     const state = createTurnState({
       conversationId: 'test-thinking-normal',
       userId: 'test-user',
-      initialMessages: [{ role: 'user', content: 'Hello' }],
+      initialMessages: [{ role: 'user', content: 'Explain quantum computing in detail and derive equations' }],
       model: null,
       abortController: new AbortController(),
       environment: 'development',
@@ -71,8 +71,8 @@ async function runThinkingEventsTestSuite() {
     await queryEngine.executeTurn({
       state,
       providerId: 'groq',
-      modelId: 'llama-3.3-70b-versatile',
-      messages: [{ role: 'user', content: 'Hello' }],
+      modelId: 'openai/gpt-oss-120b',
+      messages: [{ role: 'user', content: 'Explain quantum computing in detail and derive equations' }],
       eventBus,
     });
 
@@ -121,7 +121,7 @@ async function runThinkingEventsTestSuite() {
     await queryEngine.executeTurn({
       state,
       providerId: 'groq',
-      modelId: 'llama-3.3-70b-versatile',
+      modelId: 'openai/gpt-oss-120b',
       messages: [{ role: 'user', content: 'Calculate 100 + 20' }],
       eventBus,
       toolContext: { chatId: 'test-thinking-tools' },

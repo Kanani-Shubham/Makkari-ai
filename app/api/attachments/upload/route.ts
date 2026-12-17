@@ -3,10 +3,12 @@ import { createClient } from '@/lib/supabase/server';
 import { requireAuthenticatedUser } from '@/lib/auth/server-auth';
 import { detectFileInfo, computeContentHash } from '@/lib/files/file-type';
 import { ChatAttachment } from '@/lib/ai/types';
+import { processUploadedFile } from '@/lib/files/file-router';
+import { fileContextStore } from '@/lib/files/file-context-store';
 import crypto from 'crypto';
 
-export const MAX_FILES_PER_MESSAGE = 20;
-export const MAX_SINGLE_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
+const MAX_FILES_PER_MESSAGE = 20;
+const MAX_SINGLE_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
 
 export async function POST(req: NextRequest) {
   try {
@@ -64,8 +66,17 @@ export async function POST(req: NextRequest) {
       const safeStoragePath = `${user.id}/chats/${chatId}/${attachmentId}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
 
       let contentStr = '';
-      if (!fileInfo.isImage && file.size < 2 * 1024 * 1024) {
-        // Read text content for AI prompt consumption
+      let buffer: ArrayBuffer | undefined;
+      const isXlsx = file.name.endsWith('.xlsx') || file.name.endsWith('.xls');
+      const isPdf = file.name.endsWith('.pdf') || fileInfo.mimeType === 'application/pdf';
+
+      if (isXlsx || isPdf) {
+        try {
+          buffer = await file.arrayBuffer();
+        } catch {
+          // ignore buffer error
+        }
+      } else if (!fileInfo.isImage && file.size < 15 * 1024 * 1024) {
         try {
           contentStr = await file.text();
         } catch {
@@ -73,7 +84,22 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // Record in message_attachments table
+      // Process through File Intelligence Pipeline
+      const intelligence = await processUploadedFile({
+        id: attachmentId,
+        name: file.name,
+        mimeType: fileInfo.mimeType,
+        size: file.size,
+        content: contentStr,
+        buffer,
+      });
+
+      // Register into conversation file store
+      fileContextStore.registerFile(chatId, intelligence);
+
+      const rawContent = contentStr || intelligence.extractedText || (intelligence.summary ? JSON.stringify(intelligence) : null);
+      const safeContent = typeof rawContent === 'string' ? rawContent.replace(/\u0000/g, '') : rawContent;
+
       await supabase.from('message_attachments').insert({
         id: attachmentId,
         chat_id: chatId,
@@ -81,10 +107,18 @@ export async function POST(req: NextRequest) {
         filename: file.name,
         mime_type: fileInfo.mimeType,
         size_bytes: file.size,
-        content: contentStr || null,
+        content: safeContent,
         storage_path: safeStoragePath,
         is_pasted: isPasted,
       });
+
+      const kind = (intelligence.category === 'csv' || intelligence.category === 'xlsx')
+        ? 'spreadsheet'
+        : fileInfo.isImage
+        ? 'image'
+        : fileInfo.isCode
+        ? 'code'
+        : 'file';
 
       const attachment: ChatAttachment = {
         id: attachmentId,
@@ -92,13 +126,14 @@ export async function POST(req: NextRequest) {
         mimeType: fileInfo.mimeType,
         size: file.size,
         storagePath: safeStoragePath,
-        kind: fileInfo.isImage ? 'image' : fileInfo.isCode ? 'code' : 'file',
-        status: 'uploaded',
-        content: contentStr || undefined,
+        kind,
+        status: 'ready',
+        content: contentStr || intelligence.extractedText || undefined,
         processing: {
           status: 'ready',
-          extracted: !!contentStr,
+          extracted: true,
         },
+        intelligence,
       };
 
       uploadedAttachments.push(attachment);

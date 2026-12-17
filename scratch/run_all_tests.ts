@@ -12,6 +12,8 @@ const testSuites = [
   'scratch/test_streaming_fragmentation.ts',
   'scratch/test_artifacts_platform.ts',
   'scratch/test_markdown_tables.ts',
+  'scratch/test_memory_v2.ts',
+  'scratch/test_reasoning_pipeline.ts',
   'scratch/test_golden_e2e.ts',
 ];
 

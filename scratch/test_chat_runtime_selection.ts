@@ -68,7 +68,7 @@ async function runBugFixTestSuite() {
     try {
       const iterator = gemini.streamChat({
         chatId: 'test-gemini',
-        modelId: 'gemini-2.5-flash',
+        modelId: 'gemini-2.0-flash',
         apiKey: 'test-api-key',
         messages: [{ role: 'user', content: 'hello' }],
       });
@@ -77,9 +77,8 @@ async function runBugFixTestSuite() {
       }
 
       assertTest(
-        'Gemini modelId gemini-2.5-flash is passed directly to URL without 2.0 override',
-        requestedUrl.includes('models/gemini-2.5-flash:streamGenerateContent') &&
-          !requestedUrl.includes('gemini-2.0-flash'),
+        'Gemini modelId gemini-2.0-flash is passed directly to URL',
+        requestedUrl.includes('models/gemini-2.0-flash:streamGenerateContent'),
         `Actual requested URL: ${requestedUrl}`
       );
     } finally {
@@ -104,7 +103,7 @@ async function runBugFixTestSuite() {
     const groq = new GroqAdapter();
     const groqIt = groq.streamChat({
       chatId: 'test-groq',
-      modelId: 'llama-3.3-70b-versatile',
+      modelId: 'openai/gpt-oss-120b',
       apiKey: 'test-groq-key',
       messages: [{ role: 'user', content: 'hello' }],
     });
@@ -113,8 +112,8 @@ async function runBugFixTestSuite() {
     }
 
     assertTest(
-      'Groq adapter preserves exact modelId llama-3.3-70b-versatile',
-      groqBody?.model === 'llama-3.3-70b-versatile'
+      'Groq adapter preserves exact modelId openai/gpt-oss-120b',
+      groqBody?.model === 'openai/gpt-oss-120b'
     );
 
     // Ollama test
@@ -211,7 +210,7 @@ async function runBugFixTestSuite() {
     await queryEngine.executeTurn({
       state,
       providerId: 'groq',
-      modelId: 'llama-3.3-70b-versatile',
+      modelId: 'openai/gpt-oss-120b',
       messages: [{ role: 'user', content: 'Calculate 42 * 2 using calculator' }],
       eventBus,
       toolContext: { chatId: 'test-chat-calc' },
@@ -266,7 +265,7 @@ async function runBugFixTestSuite() {
     await queryEngine.executeTurn({
       state,
       providerId: 'groq',
-      modelId: 'llama-3.3-70b-versatile',
+      modelId: 'openai/gpt-oss-120b',
       messages: [{ role: 'user', content: 'Fetch https://example.com' }],
       eventBus,
       toolContext: { chatId: 'test-chat-fetch' },

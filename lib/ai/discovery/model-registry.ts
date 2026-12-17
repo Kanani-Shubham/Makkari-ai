@@ -6,6 +6,7 @@ import { GroqModelDiscovery } from './groq-discovery';
 import { OpenAIModelDiscovery } from './openai-discovery';
 import { AnthropicModelDiscovery } from './anthropic-discovery';
 import { OpenRouterModelDiscovery } from './openrouter-discovery';
+import { NvidiaModelDiscovery } from './nvidia-discovery';
 
 interface RegistryCacheEntry {
   models: DiscoveredModel[];
@@ -29,6 +30,7 @@ export class ModelRegistry {
     this.discoveryAdapters.set('openai', new OpenAIModelDiscovery());
     this.discoveryAdapters.set('anthropic', new AnthropicModelDiscovery());
     this.discoveryAdapters.set('openrouter', new OpenRouterModelDiscovery());
+    this.discoveryAdapters.set('nvidia', new NvidiaModelDiscovery());
   }
 
   public static getInstance(): ModelRegistry {

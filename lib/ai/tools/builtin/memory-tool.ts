@@ -26,7 +26,28 @@ export const makkariMemoryTool: ToolDefinition = {
       type: {
         type: 'string',
         description: 'Memory category',
-        enum: ['preference', 'technical_preference', 'project', 'goal', 'workflow', 'profile', 'other'],
+        enum: [
+          'preference',
+          'technical_preference',
+          'project',
+          'goal',
+          'workflow',
+          'profile',
+          'decision',
+          'instruction',
+          'fact',
+          'relationship',
+          'other',
+        ],
+      },
+      scope: {
+        type: 'string',
+        description: 'Memory scope: "global" (general user preferences) or "project" (project-specific facts/decisions)',
+        enum: ['global', 'project', 'conversation'],
+      },
+      projectName: {
+        type: 'string',
+        description: 'Project name if this memory is scoped to a specific project (e.g. "TalenOS", "Makkari")',
       },
       query: {
         type: 'string',
@@ -47,10 +68,12 @@ export const makkariMemoryTool: ToolDefinition = {
       };
     }
 
+    const isUserExplicit = Boolean(args.isUserExplicit);
+
     const execContext: MemoryExecutorContext = {
       supabase: context.supabaseClient,
       userId: context.userId,
-      isUserExplicit: false,
+      isUserExplicit,
       sourceChatId: context.chatId,
     };
 
@@ -59,8 +82,12 @@ export const makkariMemoryTool: ToolDefinition = {
       operation,
       content: args.content,
       type: args.type,
+      scope: args.scope,
+      projectName: args.projectName || args.project_name || null,
+      conversationId: context.chatId,
       query: args.query,
       memoryId: args.memoryId,
+      isUserExplicit,
     };
 
     const res = await executeMemoryTool(execContext, toolArgs);

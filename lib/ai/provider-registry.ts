@@ -27,7 +27,7 @@ export const AI_PROVIDERS_CONFIG: Record<ProviderId, ProviderDefinition> = {
     id: 'groq',
     name: 'Groq Cloud',
     type: 'cloud',
-    defaultModelId: 'llama-3.3-70b-versatile',
+    defaultModelId: 'openai/gpt-oss-120b',
   },
   openrouter: {
     id: 'openrouter',
@@ -46,6 +46,18 @@ export const AI_PROVIDERS_CONFIG: Record<ProviderId, ProviderDefinition> = {
     name: 'Anthropic',
     type: 'cloud',
     defaultModelId: 'claude-3-5-sonnet-latest',
+  },
+  puter: {
+    id: 'puter',
+    name: 'Puter (User-Pays AI)',
+    type: 'cloud',
+    defaultModelId: 'google/gemini-2.5-flash-image',
+  },
+  nvidia: {
+    id: 'nvidia',
+    name: 'NVIDIA',
+    type: 'cloud',
+    defaultModelId: 'openai/gpt-oss-20b',
   },
 };
 

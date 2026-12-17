@@ -66,6 +66,7 @@ export interface TurnState {
 }
 
 export function createTurnState(options: {
+  turnId?: string;
   conversationId: string;
   userId: string | undefined;
   initialMessages: ChatMessage[];
@@ -73,12 +74,12 @@ export function createTurnState(options: {
   abortController: AbortController;
   environment?: 'development' | 'production';
 }): TurnState {
-  const { conversationId, userId, initialMessages, model, abortController, environment } = options;
+  const { turnId, conversationId, userId, initialMessages, model, abortController, environment } = options;
   const limits = resolveTurnLimits(model, userId, environment ?? 'production');
   const budget = createExecutionBudget(limits);
   const now = Date.now();
   return {
-    turnId: generateTurnId(),
+    turnId: turnId || generateTurnId(),
     conversationId,
     userId,
     messages: [...initialMessages],

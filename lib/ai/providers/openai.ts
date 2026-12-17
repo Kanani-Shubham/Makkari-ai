@@ -6,6 +6,7 @@ import {
   ChatChunk,
   AIError,
 } from '../types';
+import { StreamingReasoningNormalizer } from '../stream/reasoning-normalizer';
 
 export class OpenAIAdapter implements ProviderAdapter {
   providerKey = 'openai' as const;
@@ -168,6 +169,7 @@ export class OpenAIAdapter implements ProviderAdapter {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
+    const reasoningNormalizer = new StreamingReasoningNormalizer();
 
     try {
       while (true) {
@@ -188,16 +190,44 @@ export class OpenAIAdapter implements ProviderAdapter {
           if (trimmed.startsWith('data: ')) {
             const dataStr = trimmed.slice(6);
             if (dataStr === '[DONE]') {
-              yield { type: 'done' };
-              return;
+              break;
             }
 
             try {
               const parsed = JSON.parse(dataStr);
               const delta = parsed.choices?.[0]?.delta;
 
+              // 1. Structured reasoning (e.g. o1, o3, DeepSeek via OpenAI-compatible endpoints)
+              if (delta?.reasoning || delta?.reasoning_content || delta?.thought) {
+                const reasoningText = delta.reasoning || delta.reasoning_content || delta.thought;
+                yield {
+                  type: 'reasoning',
+                  event: {
+                    visibility: 'internal',
+                    content: reasoningText,
+                    safeToDisplay: false,
+                    provider: 'openai',
+                  },
+                };
+              }
+
+              // 2. Text content (filter inline <think> tags)
               if (delta?.content) {
-                yield { type: 'text', content: delta.content };
+                const { textDelta, reasoningDelta } = reasoningNormalizer.processChunk(delta.content);
+                if (reasoningDelta) {
+                  yield {
+                    type: 'reasoning',
+                    event: {
+                      visibility: 'internal',
+                      content: reasoningDelta,
+                      safeToDisplay: false,
+                      provider: 'openai',
+                    },
+                  };
+                }
+                if (textDelta) {
+                  yield { type: 'text', content: textDelta };
+                }
               }
             } catch {
               // Ignore partial JSON
@@ -205,6 +235,23 @@ export class OpenAIAdapter implements ProviderAdapter {
           }
         }
       }
+
+      const flushed = reasoningNormalizer.flush();
+      if (flushed.reasoningDelta) {
+        yield {
+          type: 'reasoning',
+          event: {
+            visibility: 'internal',
+            content: flushed.reasoningDelta,
+            safeToDisplay: false,
+            provider: 'openai',
+          },
+        };
+      }
+      if (flushed.textDelta) {
+        yield { type: 'text', content: flushed.textDelta };
+      }
+
       yield { type: 'done' };
     } catch (err) {
       if (abortSignal?.aborted) return;

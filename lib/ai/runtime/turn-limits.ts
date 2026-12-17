@@ -70,23 +70,22 @@ export function resolveTurnLimits(
   _userId: string | undefined,
   environment: 'development' | 'production' = 'production'
 ): TurnLimits {
-  // Development environment: more generous limits for testing
+  // Bound tool iterations to 5 max to prevent runaway loops (T5 / Master Fix)
   if (environment === 'development') {
     return {
-      maxIterations: 12,
-      maxToolCalls: 15,
-      maxMcpCalls: 10,
-      maxDurationMs: 120_000, // 2 minutes for dev
+      maxIterations: 5,
+      maxToolCalls: 10,
+      maxMcpCalls: 8,
+      maxDurationMs: 60_000,
     };
   }
 
-  // Phase 3 production defaults
-  // Future: switch on user tier, model context window, etc.
+  // Production defaults: 5 iterations max, 60s timeout
   return {
-    maxIterations: 8,
-    maxToolCalls: 10,
-    maxMcpCalls: 8,
-    maxDurationMs: 60_000, // 60 seconds
+    maxIterations: 5,
+    maxToolCalls: 8,
+    maxMcpCalls: 6,
+    maxDurationMs: 60_000,
   };
 
   // Future tier examples (not implemented yet):

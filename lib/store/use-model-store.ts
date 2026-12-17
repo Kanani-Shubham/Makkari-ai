@@ -34,13 +34,15 @@ interface ModelStoreState {
   syncProviderStatus: () => Promise<void>;
 }
 
+import { CANONICAL_FALLBACK_MODELS } from '@/lib/ai/discovery-service';
+
 export const INITIAL_PROVIDERS_STATE: Record<ProviderId, ProviderState> = {
   gemini: {
     id: 'gemini',
     name: 'Google Gemini',
     type: 'cloud',
     status: 'not_configured',
-    defaultModel: 'gemini-1.5-flash',
+    defaultModel: 'gemini-2.0-flash',
     hasKey: true,
     keyHint: 'API Key / Cloud',
     models: [],
@@ -60,7 +62,7 @@ export const INITIAL_PROVIDERS_STATE: Record<ProviderId, ProviderState> = {
     name: 'Groq Cloud',
     type: 'cloud',
     status: 'not_configured',
-    defaultModel: 'llama-3.3-70b-versatile',
+    defaultModel: 'openai/gpt-oss-120b',
     hasKey: false,
     models: [],
   },
@@ -69,9 +71,9 @@ export const INITIAL_PROVIDERS_STATE: Record<ProviderId, ProviderState> = {
     name: 'OpenRouter',
     type: 'cloud',
     status: 'not_configured',
-    defaultModel: 'anthropic/claude-3.5-sonnet',
+    defaultModel: 'nvidia/nemotron-3-ultra-550b-a55b:free',
     hasKey: false,
-    models: [],
+    models: CANONICAL_FALLBACK_MODELS.openrouter || [],
   },
   openai: {
     id: 'openai',
@@ -91,13 +93,34 @@ export const INITIAL_PROVIDERS_STATE: Record<ProviderId, ProviderState> = {
     hasKey: false,
     models: [],
   },
+  puter: {
+    id: 'puter',
+    name: 'Puter (User-Pays AI)',
+    type: 'cloud',
+    status: 'connected',
+    defaultModel: 'google/gemini-2.5-flash-image',
+    hasKey: true,
+    keyHint: 'User-Pays (Browser Session)',
+    models: CANONICAL_FALLBACK_MODELS.puter || [],
+  },
+  nvidia: {
+    id: 'nvidia',
+    name: 'NVIDIA',
+    type: 'cloud',
+    status: 'not_configured',
+    defaultModel: 'openai/gpt-oss-20b',
+    hasKey: false,
+    models: CANONICAL_FALLBACK_MODELS.nvidia || [],
+  },
 };
 
 const ollamaAdapter = new OllamaAdapter();
 
+let inFlightSyncCloudModels: Promise<void> | null = null;
+
 export const useModelStore = create<ModelStoreState>((set, get) => ({
   selectedProvider: 'gemini',
-  selectedModel: 'gemini-1.5-flash',
+  selectedModel: 'gemini-2.0-flash',
 
 
   selectedEffort: 'medium',
@@ -110,7 +133,10 @@ export const useModelStore = create<ModelStoreState>((set, get) => ({
     set((state) => {
       const targetProv = state.providers[provider];
       const availableModels = targetProv?.models || [];
-      const fallbackModel = availableModels[0]?.id || targetProv?.defaultModel || state.selectedModel;
+      let fallbackModel = availableModels[0]?.id || targetProv?.defaultModel || state.selectedModel;
+      if (fallbackModel === 'llama-3.3-70b-versatile' || fallbackModel.includes('llama-3.3-70b')) {
+        fallbackModel = 'openai/gpt-oss-120b';
+      }
 
       return {
         selectedProvider: provider,
@@ -118,7 +144,13 @@ export const useModelStore = create<ModelStoreState>((set, get) => ({
       };
     }),
 
-  setSelectedModel: (model) => set({ selectedModel: model }),
+  setSelectedModel: (model) =>
+    set({
+      selectedModel:
+        model === 'llama-3.3-70b-versatile' || model.includes('llama-3.3-70b')
+          ? 'openai/gpt-oss-120b'
+          : model,
+    }),
   setSelectedEffort: (effort) => set({ selectedEffort: effort }),
 
   setCustomKey: (provider, key, hint) =>
@@ -193,53 +225,67 @@ export const useModelStore = create<ModelStoreState>((set, get) => ({
     }
   },
 
-  // Server-side cloud models discovery
+  // Server-side cloud models discovery (with deduplication & throttle)
   syncCloudModels: async () => {
-    try {
-      const res = await fetch('/api/models/discovery');
-      if (!res.ok) return;
-      const contentType = res.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) return;
-      const data = await res.json();
-
-      if (data.success) {
-        set((state) => {
-          const updated = { ...state.providers };
-
-          Object.keys(data.models || {}).forEach((key) => {
-            const pId = key as ProviderId;
-            const modelsList = data.models[pId] as MakkariModel[];
-            const status = data.statuses?.[pId] as ProviderStatus;
-
-            if (updated[pId]) {
-              updated[pId] = {
-                ...updated[pId],
-                models: modelsList && modelsList.length > 0 ? modelsList : updated[pId].models,
-                status: status || updated[pId].status,
-                hasKey: status === 'connected',
-              };
-            }
-          });
-
-          // Auto-fallback check for currently selected model
-          const currentProv = updated[state.selectedProvider];
-          const hasCurrentModel = currentProv?.models.some((m) => m.id === state.selectedModel);
-          let newSelectedModel = state.selectedModel;
-
-          if (!hasCurrentModel && currentProv?.models && currentProv.models.length > 0) {
-            newSelectedModel = currentProv.models[0].id;
-          }
-
-          return {
-            providers: updated,
-            selectedModel: newSelectedModel,
-            lastSyncedAt: data.timestamp || Date.now(),
-          };
-        });
-      }
-    } catch (err) {
-      console.warn('[MODEL_STORE] Cloud discovery sync warning:', err);
+    if (inFlightSyncCloudModels) {
+      return inFlightSyncCloudModels;
     }
+    const lastSync = get().lastSyncedAt;
+    if (lastSync && Date.now() - lastSync < 60000) {
+      return;
+    }
+
+    inFlightSyncCloudModels = (async () => {
+      try {
+        const res = await fetch('/api/models/discovery');
+        if (!res.ok) return;
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) return;
+        const data = await res.json();
+
+        if (data.success) {
+          set((state) => {
+            const updated = { ...state.providers };
+
+            Object.keys(data.models || {}).forEach((key) => {
+              const pId = key as ProviderId;
+              const modelsList = data.models[pId] as MakkariModel[];
+              const status = data.statuses?.[pId] as ProviderStatus;
+
+              if (updated[pId]) {
+                updated[pId] = {
+                  ...updated[pId],
+                  models: modelsList && modelsList.length > 0 ? modelsList : updated[pId].models,
+                  status: status || updated[pId].status,
+                  hasKey: status === 'connected',
+                };
+              }
+            });
+
+            // Preserve user-selected model. Do NOT clobber active selection during background sync
+            let newSelectedModel = state.selectedModel;
+            if (!newSelectedModel) {
+              const currentProv = updated[state.selectedProvider];
+              if (currentProv?.models && currentProv.models.length > 0) {
+                newSelectedModel = currentProv.models[0].id;
+              }
+            }
+
+            return {
+              providers: updated,
+              selectedModel: newSelectedModel,
+              lastSyncedAt: data.timestamp || Date.now(),
+            };
+          });
+        }
+      } catch (err) {
+        console.warn('[MODEL_STORE] Cloud discovery sync warning:', err);
+      } finally {
+        inFlightSyncCloudModels = null;
+      }
+    })();
+
+    return inFlightSyncCloudModels;
   },
 
   refreshAllModels: async () => {

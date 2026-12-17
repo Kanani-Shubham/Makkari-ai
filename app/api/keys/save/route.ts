@@ -73,15 +73,29 @@ export async function POST(req: NextRequest) {
     }
 
     if (error) {
-      console.error('[API_KEY_SAVE] Supabase DB Insert/Update failure:', error);
+      if (provider === 'nvidia') {
+        console.error('[NVIDIA_KEY_SAVE] Supabase DB Insert/Update failure:', error);
+      } else {
+        console.error('[API_KEY_SAVE] Supabase DB Insert/Update failure:', error);
+      }
+      
+      let userFacingError = `Database save failed: ${error.message}`;
+      if (error.code === '23514' || error.message?.includes('user_api_keys_provider_check')) {
+        userFacingError = `Database provider constraint violation: provider '${provider}' is not permitted by user_api_keys check constraint. Please apply migration 20261007000000_add_nvidia_to_user_api_keys.sql in Supabase SQL editor.`;
+      }
+
       return NextResponse.json(
         {
           success: false,
-          error: `Database save failed: ${error.message}`,
+          error: userFacingError,
           details: error,
         },
         { status: 500 }
       );
+    }
+
+    if (provider === 'nvidia') {
+      console.log('[NVIDIA_KEY_SAVE] Database upsert success for provider: nvidia user:', userId);
     }
 
     console.log('[API_KEY_SAVE] Database upsert success for provider:', provider, 'user:', userId);

@@ -9,7 +9,15 @@ export type MemoryType =
   | 'goal'
   | 'workflow'
   | 'technical_preference'
-  | 'other';
+  | 'other'
+  | 'decision'
+  | 'instruction'
+  | 'fact'
+  | 'relationship';
+
+export type MemoryScope = 'global' | 'project' | 'conversation';
+
+export type MemoryStatus = 'active' | 'superseded' | 'archived';
 
 export type MemorySource = 'ai' | 'user';
 
@@ -49,6 +57,37 @@ export interface UserMemory {
   created_at: string;
   updated_at: string;
   last_used_at?: string | null;
+  // Memory 2.0 Additions
+  scope?: MemoryScope;
+  status?: MemoryStatus;
+  project_name?: string | null;
+  importance?: number;
+  supersedes_id?: string | null;
+}
+
+// Retrieval thresholds
+export const MEMORY_MIN_RELEVANCE_SCORE = 0.35; // Memories below this score are never injected
+export const MEMORY_MAX_CANDIDATES = 100;       // Max candidates generated from DB query
+export const MEMORY_DEFAULT_LIMIT = 5;          // Max memories injected into context
+
+export interface MemorySearchOptions {
+  userId: string;
+  query: string;
+  projectName?: string | null;
+  conversationId?: string | null;
+  scope?: MemoryScope;
+  type?: MemoryType;
+  limit?: number;
+  minScore?: number;
+}
+
+// Explicit, unambiguous score structure
+export interface MemorySearchResult {
+  memory: UserMemory;
+  baseScore: number;        // [0.0 to 1.0] from token overlap & recency
+  projectBoost: number;     // [0.0 to 0.3] added if project matches
+  importanceBoost: number;  // [0.0 to 0.1] added from memory importance
+  score: number;            // [0.0 to 1.4] final composite score
 }
 
 export interface MemoryContext {

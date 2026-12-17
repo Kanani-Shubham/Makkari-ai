@@ -4,12 +4,66 @@ import {
   ConversationSummary,
   UserMemory,
   MemoryType,
+  MemoryScope,
+  MemoryStatus,
   MemorySource,
   MemoryContext,
   MAX_MEMORY_ITEMS,
   MAX_MEMORY_CHARS,
   MAX_RECENT_SUMMARY_CHARS,
 } from './types';
+import { invalidateProjectRegistryCache } from './project-context';
+
+/**
+ * Fast-gate evaluation: determines whether a user message warrants a memory search.
+ * Skips trivial greetings, arithmetic, single words, and pure system queries.
+ * Triggers strongly on persistent recall/decision keywords or multi-signal queries.
+ * Does NOT trigger on length alone: long generic questions (e.g. "Explain quantum mechanics...") return false.
+ * Conversational references (e.g. "continue it") are resolved by working conversation context, not long-term memory.
+ */
+export function shouldSearchMemory(userMessage: string): boolean {
+  const text = (userMessage || '').trim();
+  if (!text || text.length < 5) return false;
+
+  // 1. Definite skips: trivial greetings, math, AI identity
+  const ALWAYS_SKIP = [
+    /^(hi|hey|hello|sup|yo|thanks?|thank you|ok|okay|bye|goodbye|good\s*(morning|night|evening|day))[\s!.?]*$/i,
+    /^[\d\s+\-*/()=.,^%]+$/, // pure arithmetic
+    /^what(?:'s| is) \d+[\s+\-*/]\d+/i, // "what is 25 * 4"
+    /^(who|what) (?:are you|is makkari|made you|created you)[\s?.!]*$/i,
+  ];
+  for (const p of ALWAYS_SKIP) {
+    if (p.test(text)) return false;
+  }
+
+  // 2. Strong memory/recall signals (persistent decisions, facts, preferences)
+  const STRONG_SIGNALS = [
+    /\b(remember|recall|earlier|previously|last time|we decided|we discussed|we chose|you mentioned|we agreed)\b/i,
+    /\b(what did we|what was|what database|what framework|what approach|what stack)\b/i,
+    /\b(my|our)\s+(?:[a-z]+\s+)?(projects?|preferences?|preferred|setup|goals?|stacks?|name|workflows?|architecture)\b/i,
+    /\b(preferred\s+stack|preferred\s+language|preferred\s+framework|preferred\s+database)\b/i,
+    /\b(what are my|what's my|show me my|list my)\b.*\b(projects?|preferences?|goals?|stacks?|tasks?|memor(?:y|ies))\b/i,
+  ];
+  for (const s of STRONG_SIGNALS) {
+    if (s.test(text)) return true;
+  }
+
+  // 3. Medium signals: combinations of personal or technical domain terms
+  const CONTEXT_SIGNALS = [
+    /\b(i am|i'm|i prefer|i use|i like|my|our|we)\b/i,
+    /\b(project|build|app|startup|system|platform|architecture|design)\b/i,
+    /\b(help me|should i|what should|recommend|suggest|choose)\b/i,
+    /\b(database|auth|deployment|infrastructure|api|backend|frontend|framework)\b/i,
+  ];
+  let matches = 0;
+  for (const c of CONTEXT_SIGNALS) {
+    if (c.test(text)) matches++;
+    if (matches >= 2) return true;
+  }
+
+  // Fallback: Strictly false. Do not trigger memory searches on long general queries without signals.
+  return false;
+}
 
 /**
  * Strips sensitive credentials, API keys, passwords, and tokens before persistence.
@@ -33,13 +87,34 @@ export function sanitizeMemoryContent(text: string): string {
     .trim();
 }
 
+interface MemorySettingsCacheEntry {
+  settings: UserMemorySettings;
+  expiresAt: number;
+}
+const memorySettingsCache = new Map<string, MemorySettingsCacheEntry>();
+const MEMORY_SETTINGS_TTL_MS = 60 * 1000; // 60 seconds
+
+export function invalidateMemorySettingsCache(userId?: string) {
+  if (userId) {
+    memorySettingsCache.delete(userId);
+  } else {
+    memorySettingsCache.clear();
+  }
+}
+
 /**
- * Fetch or initialize user memory settings.
+ * Fetch or initialize user memory settings with 60-second in-memory TTL cache.
  */
 export async function getUserMemorySettings(
   supabase: SupabaseClient,
   userId: string
 ): Promise<UserMemorySettings> {
+  const now = Date.now();
+  const cached = memorySettingsCache.get(userId);
+  if (cached && now < cached.expiresAt) {
+    return cached.settings;
+  }
+
   const { data, error } = await supabase
     .from('user_memory_settings')
     .select('*')
@@ -51,7 +126,9 @@ export async function getUserMemorySettings(
   }
 
   if (data) {
-    return data as UserMemorySettings;
+    const settings = data as UserMemorySettings;
+    memorySettingsCache.set(userId, { settings, expiresAt: now + MEMORY_SETTINGS_TTL_MS });
+    return settings;
   }
 
   // Initialize defaults if not present
@@ -69,7 +146,7 @@ export async function getUserMemorySettings(
 
   if (createError) {
     console.error('[MEMORY_SERVICE] Error creating default settings:', createError);
-    return {
+    const fallback: UserMemorySettings = {
       id: 'default',
       user_id: userId,
       personalization_enabled: true,
@@ -77,9 +154,12 @@ export async function getUserMemorySettings(
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
+    return fallback;
   }
 
-  return created as UserMemorySettings;
+  const settings = created as UserMemorySettings;
+  memorySettingsCache.set(userId, { settings, expiresAt: now + MEMORY_SETTINGS_TTL_MS });
+  return settings;
 }
 
 /**
@@ -90,6 +170,8 @@ export async function updateUserMemorySettings(
   userId: string,
   partial: Partial<Pick<UserMemorySettings, 'personalization_enabled' | 'memory_enabled'>>
 ): Promise<UserMemorySettings> {
+  invalidateMemorySettingsCache(userId);
+
   const updatePayload = {
     user_id: userId,
     ...partial,
@@ -107,7 +189,9 @@ export async function updateUserMemorySettings(
     throw error;
   }
 
-  return data as UserMemorySettings;
+  const updated = data as UserMemorySettings;
+  memorySettingsCache.set(userId, { settings: updated, expiresAt: Date.now() + MEMORY_SETTINGS_TTL_MS });
+  return updated;
 }
 
 /**
@@ -244,7 +328,17 @@ export function formatMemoryContextPrompt(context?: MemoryContext | null): strin
   }
 
   const memoryLines = persistentMemories
-    .map((m) => `- ${m.content} (${m.type})`)
+    .map((m) => {
+      let tag = 'GLOBAL';
+      if (m.project_name) {
+        tag = m.project_name.toUpperCase();
+      } else if (m.scope === 'project') {
+        tag = 'PROJECT';
+      } else if (m.type && m.type !== 'other') {
+        tag = m.type.replace('_', ' ').toUpperCase();
+      }
+      return `[${tag}] ${m.content}`;
+    })
     .join('\n');
 
   const summaryLines = recentSummaries
@@ -262,17 +356,24 @@ ${recentSummaries.length > 0 ? `<recent_context>\n${summaryLines}\n</recent_cont
 }
 
 /**
- * List all persistent memories for a user.
+ * List persistent memories for a user.
+ * By default, returns active memories only.
  */
 export async function listUserMemories(
   supabase: SupabaseClient,
-  userId: string
+  userId: string,
+  includeSuperseded: boolean = false
 ): Promise<UserMemory[]> {
-  const { data, error } = await supabase
+  let query = supabase
     .from('user_memories')
     .select('*')
-    .eq('user_id', userId)
-    .order('updated_at', { ascending: false });
+    .eq('user_id', userId);
+
+  if (!includeSuperseded) {
+    query = query.eq('status', 'active');
+  }
+
+  const { data, error } = await query.order('updated_at', { ascending: false });
 
   if (error) {
     console.error('[MEMORY_SERVICE] Error listing memories:', error);
@@ -292,6 +393,9 @@ export async function createUserMemory(
     type: MemoryType;
     content: string;
     sourceChatId?: string | null;
+    scope?: MemoryScope;
+    projectName?: string | null;
+    importance?: number;
   }
 ): Promise<UserMemory> {
   const sanitized = sanitizeMemoryContent(data.content);
@@ -299,12 +403,19 @@ export async function createUserMemory(
     throw new Error('Memory content cannot be empty or solely sensitive credentials.');
   }
 
+  const scope: MemoryScope =
+    data.scope || (data.projectName || data.type === 'project' ? 'project' : 'global');
+
   const payload = {
     user_id: userId,
     type: data.type || 'other',
     content: sanitized,
     source: 'user' as const, // Server strictly enforces 'user' provenance
     source_chat_id: data.sourceChatId || null,
+    scope,
+    status: 'active' as const,
+    project_name: data.projectName || null,
+    importance: data.importance ?? 0.8,
     confidence: 1.0,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -472,6 +583,7 @@ export async function findDuplicateMemory(
     .from('user_memories')
     .select('*')
     .eq('user_id', userId)
+    .eq('status', 'active')
     .limit(30);
 
   if (!data || data.length === 0) return null;
@@ -502,7 +614,9 @@ export async function findDuplicateMemory(
 
 /**
  * Resolves conflicts, deduplicates, and guarantees idempotency under concurrent execution.
- * Preserves user authority over AI inference.
+ * Memory 2.0 Superseding Lifecycle:
+ * When an incoming memory updates an existing active memory, the old memory transitions
+ * to status: 'superseded', and the new active memory references supersedes_id = old.id.
  */
 export async function resolveMemoryConflict(
   supabase: SupabaseClient,
@@ -510,7 +624,12 @@ export async function resolveMemoryConflict(
   type: MemoryType,
   newContent: string,
   isUserExplicit: boolean,
-  sourceChatId?: string | null
+  sourceChatId?: string | null,
+  options?: {
+    scope?: MemoryScope;
+    projectName?: string | null;
+    importance?: number;
+  }
 ): Promise<{ memory: UserMemory; action: 'created' | 'updated' | 'already_exists' }> {
   const sanitized = sanitizeMemoryContent(newContent);
   if (!sanitized) {
@@ -525,104 +644,144 @@ export async function resolveMemoryConflict(
 
   const writePromise = (async () => {
     try {
-      // 1. Search for existing memory with matching topic or category
+      // 1. Search for existing active memory with matching topic or category
       const existing = await findDuplicateMemory(supabase, userId, sanitized);
 
-    if (existing) {
-      // If identical content already exists, touch timestamp and return
-      if (existing.content.toLowerCase() === sanitized.toLowerCase()) {
+      const resolvedScope: MemoryScope =
+        options?.scope ||
+        (options?.projectName || type === 'project' ? 'project' : existing?.scope || 'global');
+      const resolvedProject = options?.projectName || existing?.project_name || null;
+      const resolvedImportance = options?.importance ?? existing?.importance ?? 0.8;
+
+      if (existing) {
+        // If identical content already exists, touch timestamp and return
+        if (existing.content.toLowerCase() === sanitized.toLowerCase()) {
+          await supabase
+            .from('user_memories')
+            .update({
+              updated_at: new Date().toISOString(),
+              last_used_at: new Date().toISOString(),
+              project_name: resolvedProject || existing.project_name,
+            })
+            .eq('id', existing.id)
+            .eq('user_id', userId);
+
+          recordMemoryOperation({
+            userId,
+            memoryId: existing.id,
+            operation: 'remember',
+            source: isUserExplicit ? 'user' : 'ai',
+            status: 'already_exists',
+          });
+
+          return { memory: existing, action: 'already_exists' as const };
+        }
+
+        // User-created memory authority: If existing memory is 'user' and incoming is 'ai', preserve existing
+        if (existing.source === 'user' && !isUserExplicit) {
+          return { memory: existing, action: 'already_exists' as const };
+        }
+
+        // Superseding lifecycle: Mark old memory as superseded, create new active memory pointing supersedes_id -> existing.id
+        const newSource: MemorySource = isUserExplicit || existing.source === 'user' ? 'user' : 'ai';
+        const newConfidence = isUserExplicit ? 1.0 : Math.max(0.9, existing.confidence);
+
         await supabase
           .from('user_memories')
-          .update({ updated_at: new Date().toISOString(), last_used_at: new Date().toISOString() })
+          .update({
+            status: 'superseded',
+            updated_at: new Date().toISOString(),
+          })
           .eq('id', existing.id)
-          .eq('user_id', userId);
+          .eq('user_id', userId)
+          .eq('status', 'active'); // Concurrency guard against duplicate active supersedes
 
-        recordMemoryOperation({
-          userId,
-          memoryId: existing.id,
-          operation: 'remember',
-          source: isUserExplicit ? 'user' : 'ai',
-          status: 'already_exists',
-        });
-
-        return { memory: existing, action: 'already_exists' as const };
-      }
-
-      // User-created memory authority: If existing memory is 'user' and incoming is 'ai', preserve existing
-      if (existing.source === 'user' && !isUserExplicit) {
-        return { memory: existing, action: 'already_exists' as const };
-      }
-
-      // If updating, user explicit request sets 'user'; existing 'user' memory stays 'user'
-      const newSource: MemorySource = (isUserExplicit || existing.source === 'user') ? 'user' : 'ai';
-      const newConfidence = isUserExplicit ? 1.0 : Math.max(0.9, existing.confidence);
-
-      const { data: updated, error: updateErr } = await supabase
-        .from('user_memories')
-        .update({
-          content: sanitized,
+        const newPayload = {
+          user_id: userId,
           type: type || existing.type,
+          content: sanitized,
           source: newSource,
+          source_chat_id: sourceChatId || existing.source_chat_id || null,
+          scope: resolvedScope,
+          status: 'active' as const,
+          project_name: resolvedProject,
+          importance: resolvedImportance,
+          supersedes_id: existing.id,
           confidence: newConfidence,
+          created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
           last_used_at: new Date().toISOString(),
-        })
-        .eq('id', existing.id)
-        .eq('user_id', userId)
+        };
+
+        const { data: updated, error: insertErr } = await supabase
+          .from('user_memories')
+          .insert(newPayload)
+          .select()
+          .single();
+
+        if (!insertErr && updated) {
+          console.log(`[MEMORY] memory_id=${existing.id} superseded by memory_id=${updated.id}`);
+          if (resolvedProject) {
+            invalidateProjectRegistryCache(userId);
+          }
+          recordMemoryOperation({
+            userId,
+            memoryId: updated.id,
+            operation: 'remember',
+            source: newSource,
+            status: 'updated',
+          });
+          return { memory: updated as UserMemory, action: 'updated' as const };
+        }
+      }
+
+      // 2. Create new memory record
+      const newSource: MemorySource = isUserExplicit ? 'user' : 'ai';
+      const confidence = isUserExplicit ? 1.0 : 0.9;
+
+      const payload = {
+        user_id: userId,
+        type: type || 'other',
+        content: sanitized,
+        source: newSource,
+        source_chat_id: sourceChatId || null,
+        scope: resolvedScope,
+        status: 'active' as const,
+        project_name: resolvedProject,
+        importance: resolvedImportance,
+        confidence,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        last_used_at: new Date().toISOString(),
+      };
+
+      const { data: created, error: insertErr } = await supabase
+        .from('user_memories')
+        .insert(payload)
         .select()
         .single();
 
-      if (!updateErr && updated) {
-        recordMemoryOperation({
-          userId,
-          memoryId: updated.id,
-          operation: 'remember',
-          source: newSource,
-          status: 'updated',
-        });
-        return { memory: updated as UserMemory, action: 'updated' as const };
+      if (insertErr) {
+        console.error('[MEMORY_SERVICE] Error inserting memory:', insertErr);
+        throw insertErr;
       }
+
+      if (resolvedProject) {
+        invalidateProjectRegistryCache(userId);
+      }
+
+      recordMemoryOperation({
+        userId,
+        memoryId: created.id,
+        operation: 'remember',
+        source: newSource,
+        status: 'created',
+      });
+
+      return { memory: created as UserMemory, action: 'created' as const };
+    } finally {
+      inFlightMemoryWrites.delete(opKey);
     }
-
-    // 2. Create new memory record
-    const newSource: MemorySource = isUserExplicit ? 'user' : 'ai';
-    const confidence = isUserExplicit ? 1.0 : 0.9;
-
-    const payload = {
-      user_id: userId,
-      type: type || 'other',
-      content: sanitized,
-      source: newSource,
-      source_chat_id: sourceChatId || null,
-      confidence,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-      last_used_at: new Date().toISOString(),
-    };
-
-    const { data: created, error: insertErr } = await supabase
-      .from('user_memories')
-      .insert(payload)
-      .select()
-      .single();
-
-    if (insertErr) {
-      console.error('[MEMORY_SERVICE] Error inserting memory:', insertErr);
-      throw insertErr;
-    }
-
-    recordMemoryOperation({
-      userId,
-      memoryId: created.id,
-      operation: 'remember',
-      source: newSource,
-      status: 'created',
-    });
-
-    return { memory: created as UserMemory, action: 'created' as const };
-  } finally {
-    inFlightMemoryWrites.delete(opKey);
-  }
   })();
 
   inFlightMemoryWrites.set(opKey, writePromise);

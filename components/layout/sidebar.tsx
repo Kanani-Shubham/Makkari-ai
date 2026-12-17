@@ -40,6 +40,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
     activeChatId,
     setActiveChat,
     createNewChat,
+    createNewChatOptimistic,
     togglePinChat,
     deleteChat,
     renameChat,
@@ -70,8 +71,8 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, []);
 
-  const handleNewChat = async () => {
-    const newId = await createNewChat(selectedProvider, selectedModel);
+  const handleNewChat = () => {
+    const newId = createNewChatOptimistic(selectedProvider, selectedModel);
     router.push(`/chat/${newId}`);
     onClose();
   };

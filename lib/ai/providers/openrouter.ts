@@ -6,6 +6,9 @@ import {
   ChatChunk,
   AIError,
 } from '../types';
+import { ImageNormalizer } from './image-normalizer';
+import { resolveExecutionMode, getModelMaxTokens } from '../runtime/execution-mode';
+import { StreamingReasoningNormalizer } from '../stream/reasoning-normalizer';
 
 export class OpenRouterAdapter implements ProviderAdapter {
   providerKey = 'openrouter' as const;
@@ -35,17 +38,34 @@ export class OpenRouterAdapter implements ProviderAdapter {
         name: string;
         description?: string;
         context_length?: number;
+        pricing?: { prompt?: string | number; completion?: string | number };
         architecture?: {
           modality?: string;
           instruct_type?: string;
         };
         supported_parameters?: string[];
+        status?: string;
       }> = data.data || [];
 
-      // Filter top accessible models (limit to top 40 for clean performance)
-      const filtered = rawList.slice(0, 40);
+      // Exclude retired / sunset models (e.g. Dots3-Note Preview retired Sept 30, 2026)
+      const validModels = rawList.filter((m) => {
+        if (!m.id) return false;
+        const idLower = m.id.toLowerCase();
+        if (idLower.includes('dots-3-note-preview') || idLower.includes('dots3-note-preview')) return false;
+        if (m.status === 'deprecated' || m.status === 'unavailable' || m.status === 'retired') return false;
+        return true;
+      });
+
+      // Filter top accessible models (limit to top 60 for responsive UI)
+      const filtered = validModels.slice(0, 60);
 
       return filtered.map((m) => {
+        const promptPrice = parseFloat(String(m.pricing?.prompt ?? '1'));
+        const completionPrice = parseFloat(String(m.pricing?.completion ?? '1'));
+        const isFreePrice = promptPrice === 0 && completionPrice === 0;
+        const isFreeSuffix = m.id.endsWith(':free');
+        const isFree = isFreePrice || isFreeSuffix;
+
         const isReasoning =
           m.id.includes('r1') ||
           m.id.includes('thinking') ||
@@ -59,20 +79,16 @@ export class OpenRouterAdapter implements ProviderAdapter {
           (m.architecture?.modality || '').includes('multimodal') ||
           m.id.includes('vision') ||
           m.id.includes('claude') ||
-          m.id.includes('gpt-4');
+          m.id.includes('gpt-4') ||
+          m.id.includes('inkling');
 
         const isImageGen =
-          m.id.includes('image') ||
-          m.id.includes('imagen') ||
-          m.id.includes('flux') ||
-          m.id.includes('dall-e') ||
-          m.id.includes('stable-diffusion') ||
-          m.id.includes('sdxl') ||
-          m.id.includes('recraft') ||
+          resolveExecutionMode({ providerId: 'openrouter', modelId: m.id }) === 'image' ||
           (m.architecture?.modality || '').includes('text->image') ||
           (m.architecture?.modality || '').includes('image-out');
 
         const contextLen = m.context_length || 128000;
+        const contextStr = contextLen >= 1000000 ? `${(contextLen / 1000000).toFixed(0)}M` : `${Math.round(contextLen / 1000)}k`;
 
         return {
           id: m.id,
@@ -80,7 +96,7 @@ export class OpenRouterAdapter implements ProviderAdapter {
           providerKey: 'openrouter',
           name: m.name || m.id,
           displayName: m.name || m.id,
-          description: m.description || `${contextLen.toLocaleString()} context tokens`,
+          description: m.description || `${contextStr} context tokens`,
           type: 'cloud',
           capabilities: {
             text: true,
@@ -103,7 +119,11 @@ export class OpenRouterAdapter implements ProviderAdapter {
           contextWindow: contextLen,
           maxOutputTokens: 8192,
           availability: 'available',
-          badge: isImageGen ? 'Image AI' : isReasoning ? 'Reasoning' : isVision ? 'Multimodal' : 'Cloud AI',
+          badge: isFree ? 'FREE' : isImageGen ? 'Image AI' : isReasoning ? 'Reasoning' : isVision ? 'Multimodal' : 'Cloud AI',
+          metadata: {
+            isFree,
+            pricing: m.pricing,
+          },
         };
       });
     } catch (err: any) {
@@ -162,18 +182,16 @@ export class OpenRouterAdapter implements ProviderAdapter {
       return;
     }
 
-    const isImageModel =
-      modelId.includes('image') ||
-      modelId.includes('imagen') ||
-      modelId.includes('flux') ||
-      modelId.includes('dall-e') ||
-      modelId.includes('recraft') ||
-      modelId.includes('stable-diffusion') ||
-      modelId.includes('sdxl');
+    const isImageModel = resolveExecutionMode({ providerId: 'openrouter', modelId }) === 'image';
+    const executionMode = isImageModel ? 'image' : 'text';
+    const maxTokens = getModelMaxTokens(modelId, executionMode);
 
-    console.log(`[IMAGE_GEN] provider=openrouter`);
-    console.log(`[IMAGE_GEN] model=${modelId}`);
-    console.log(`[IMAGE_GEN] request started`);
+    console.log(`[MODEL_ROUTE] provider=openrouter model=${modelId} executionMode=${executionMode}`);
+    if (executionMode === 'image') {
+      console.log(`[IMAGE_GEN] provider=openrouter model=${modelId} max_tokens=${maxTokens} status=started`);
+    } else {
+      console.log(`[TEXT_GEN] provider=openrouter model=${modelId} max_tokens=${maxTokens} status=started`);
+    }
 
     const formattedMessages = messages.map((m) => ({
       role: m.role,
@@ -184,12 +202,12 @@ export class OpenRouterAdapter implements ProviderAdapter {
       formattedMessages.unshift({ role: 'system', content: systemPrompt });
     }
 
-    // Build payload with modalities support
+    // Build payload with model-specific max_tokens and modalities support
     const payload: Record<string, any> = {
       model: modelId,
       messages: formattedMessages,
       temperature,
-      max_tokens: 4096,
+      max_tokens: maxTokens,
       stream: !isImageModel || !modelId.includes('flux'),
     };
 
@@ -197,6 +215,15 @@ export class OpenRouterAdapter implements ProviderAdapter {
       payload.modalities = ['image', 'text'];
     }
 
+    const lastUser = formattedMessages.filter((m) => m.role === 'user').pop();
+    const userContentStr = typeof lastUser?.content === 'string' ? lastUser.content : JSON.stringify(lastUser?.content || '');
+    const hasInjectedAttachment = userContentStr.includes('=== ATTACHED FILE:') || (systemPrompt || '').includes('<attached_files_context>');
+    const totalChars = formattedMessages.reduce((acc, m) => acc + (typeof m.content === 'string' ? m.content.length : 0), 0) + (systemPrompt ? systemPrompt.length : 0);
+    const estTokens = Math.ceil(totalChars / 3.8);
+
+    console.log(
+      `[PROVIDER_INPUT] provider=openrouter model=${modelId} messageCount=${formattedMessages.length} userContentLength=${userContentStr.length} attachmentInjected=${hasInjectedAttachment} totalInputTokens=${estTokens}`
+    );
 
     let response: Response;
     try {
@@ -220,31 +247,62 @@ export class OpenRouterAdapter implements ProviderAdapter {
       return;
     }
 
-    console.log(`[IMAGE_GEN] response status=${response.status}`);
-
     if (!response.ok) {
       const errText = await response.text().catch(() => 'Unknown error');
       let errJson: any = null;
       try {
         errJson = JSON.parse(errText);
-      } catch {}
+      } catch { }
 
       const providerMsg = errJson?.error?.message || errText;
+
+      // Explicit OpenRouter HTTP 402 handling (Insufficient Credits)
+      if (response.status === 402 || (typeof providerMsg === 'string' && providerMsg.includes('requires more credits'))) {
+        const creditMsg = 'OpenRouter credits are insufficient for this image generation.';
+        if (executionMode === 'image') {
+          console.error(`[IMAGE_GEN] provider=openrouter model=${modelId} status=error code=INSUFFICIENT_CREDITS`);
+        } else {
+          console.error(`[TEXT_GEN] provider=openrouter model=${modelId} status=error code=INSUFFICIENT_CREDITS`);
+        }
+        console.error(`[IMAGE_GEN] error status=402 msg="${providerMsg}"`);
+
+        yield {
+          type: 'error',
+          error: {
+            provider: 'openrouter',
+            status: 402,
+            code: 'INSUFFICIENT_CREDITS',
+            message: `OpenRouter Insufficient Credits (402): ${providerMsg}`,
+            userMessage: creditMsg,
+            retryable: false,
+          },
+        };
+        return;
+      }
+
       let userFriendlyMsg = 'Error connecting to OpenRouter.';
 
-      if (response.status === 401 || response.status === 403) {
-        userFriendlyMsg = 'OpenRouter authentication failed. Please verify your API key in Settings.';
-      } else if (response.status === 402) {
-        userFriendlyMsg = 'OpenRouter credit quota exceeded. Please check your account balance.';
+      if (response.status === 401) {
+        userFriendlyMsg = 'OpenRouter API key is invalid. Please verify your API key in Settings.';
+      } else if (response.status === 403) {
+        userFriendlyMsg = 'OpenRouter access forbidden. Check your API key and permissions.';
       } else if (response.status === 404) {
-        userFriendlyMsg = `OpenRouter model "${modelId}" is currently unavailable.`;
+        userFriendlyMsg = `Selected OpenRouter model "${modelId}" is unavailable.`;
+      } else if (response.status === 413) {
+        userFriendlyMsg = "Request exceeds the selected model's context limit.";
       } else if (response.status === 429) {
-        userFriendlyMsg = 'OpenRouter rate limit reached. Please wait a moment and try again.';
+        userFriendlyMsg = 'OpenRouter free-model rate limit reached. Try again or select another model.';
+      } else if (response.status === 503) {
+        userFriendlyMsg = 'OpenRouter provider is temporarily unavailable.';
       } else if (errJson?.error?.message) {
         userFriendlyMsg = errJson.error.message;
       }
 
-      console.error(`[IMAGE_GEN] error status=${response.status} msg="${providerMsg}"`);
+      if (executionMode === 'image') {
+        console.error(`[IMAGE_GEN] error status=${response.status} msg="${providerMsg}"`);
+      } else {
+        console.error(`[TEXT_GEN] error status=${response.status} msg="${providerMsg}"`);
+      }
 
       yield {
         type: 'error',
@@ -269,36 +327,50 @@ export class OpenRouterAdapter implements ProviderAdapter {
 
         const choice = data.choices?.[0];
         const msg = choice?.message;
+        const userPrompt = messages.filter((m) => m.role === 'user').pop()?.content;
 
-        // 1. Check for structured images array
+        // 1. Check for dedicated Image API array (e.g. data.data: [{ b64_json, url }])
+        if (Array.isArray(data?.data) && data.data.length > 0) {
+          const normImages = ImageNormalizer.fromOpenRouter(data.data, userPrompt);
+          if (normImages.length > 0) {
+            console.log(`[OPENROUTER_STREAM] Dedicated Image API output detected count=${normImages.length}`);
+            yield {
+              type: 'image',
+              images: normImages,
+            };
+          }
+        }
+
+        // 2. Check for structured images array in chat message (e.g. msg.images)
         if (Array.isArray(msg?.images) && msg.images.length > 0) {
-          console.log(`[IMAGE_GEN] image detected=true`);
-          for (const img of msg.images) {
-            const imgUrl = typeof img === 'string' ? img : img.url || img.image_url?.url;
-            if (imgUrl) {
-              yield {
-                type: 'text',
-                content: `\n\n![Generated Image](${imgUrl})\n\n`,
-              };
-            }
+          const normImages = ImageNormalizer.fromOpenRouter(msg.images, userPrompt);
+          if (normImages.length > 0) {
+            console.log(`[OPENROUTER_STREAM] Structured images detected count=${normImages.length}`);
+            yield {
+              type: 'image',
+              images: normImages,
+            };
           }
         }
 
         // 2. Check for content (string or multimodal parts array)
         if (typeof msg?.content === 'string') {
-          yield {
-            type: 'text',
-            content: msg.content,
-          };
+          const cleaned = msg.content.replace(/!\[.*?\]\(data:image\/.*?\)/g, '').trim();
+          if (cleaned) {
+            yield {
+              type: 'text',
+              content: msg.content,
+            };
+          }
         } else if (Array.isArray(msg?.content)) {
           for (const part of msg.content) {
             if (part.type === 'text' && part.text) {
               yield { type: 'text', content: part.text };
             } else if (part.type === 'image_url' && part.image_url?.url) {
-              console.log(`[IMAGE_GEN] image detected=true`);
+              const norm = ImageNormalizer.normalizeUrlOrData(part.image_url.url, 0, userPrompt);
               yield {
-                type: 'text',
-                content: `\n\n![Generated Image](${part.image_url.url})\n\n`,
+                type: 'image',
+                images: [norm],
               };
             }
           }
@@ -336,6 +408,7 @@ export class OpenRouterAdapter implements ProviderAdapter {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
+    const reasoningNormalizer = new StreamingReasoningNormalizer();
 
     try {
       while (true) {
@@ -356,57 +429,129 @@ export class OpenRouterAdapter implements ProviderAdapter {
           if (trimmed.startsWith('data: ')) {
             const dataStr = trimmed.slice(6);
             if (dataStr === '[DONE]') {
-              yield { type: 'done' };
-              return;
+              break;
             }
 
             try {
               const parsed = JSON.parse(dataStr);
               const delta = parsed.choices?.[0]?.delta;
 
-              // Normalized reasoning from OpenRouter
-              if (delta?.reasoning || delta?.reasoning_content) {
-                const reasoningText = delta.reasoning || delta.reasoning_content;
+              // 1. Normalized reasoning from OpenRouter (e.g. reasoning, reasoning_content, thought)
+              if (delta?.reasoning || delta?.reasoning_content || delta?.thought) {
+                const reasoningText = delta.reasoning || delta.reasoning_content || delta.thought;
                 yield {
                   type: 'reasoning',
                   event: {
-                    visibility: 'summary',
+                    visibility: 'internal',
                     content: reasoningText,
-                    summary: reasoningText,
+                    safeToDisplay: false,
                     provider: 'openrouter',
                   },
                 };
               }
 
-              // Multimodal images in delta
-              if (Array.isArray(delta?.images) && delta.images.length > 0) {
-                console.log(`[IMAGE_GEN] image detected=true`);
-                for (const img of delta.images) {
-                  const imgUrl = typeof img === 'string' ? img : img.url || img.image_url?.url;
-                  if (imgUrl) {
-                    yield {
-                      type: 'text',
-                      content: `\n\n![Generated Image](${imgUrl})\n\n`,
-                    };
-                  }
+              // 2. Native tool calls delta handling
+              if (Array.isArray(delta?.tool_calls) && delta.tool_calls.length > 0) {
+                for (const tc of delta.tool_calls) {
+                  yield {
+                    type: 'tool_call',
+                    metadata: {
+                      id: tc.id,
+                      name: tc.function?.name,
+                      arguments: tc.function?.arguments,
+                      provider: 'openrouter',
+                    },
+                  };
                 }
               }
 
-              // Text content (string or parts array)
+              // 2. Multimodal images in delta
+              if (Array.isArray(delta?.images) && delta.images.length > 0) {
+                console.log(`[IMAGE_GEN] image detected=true count=${delta.images.length}`);
+                const normImages = ImageNormalizer.fromOpenRouter(
+                  delta.images,
+                  messages.filter((m) => m.role === 'user').pop()?.content
+                );
+                if (normImages.length > 0) {
+                  yield {
+                    type: 'image',
+                    images: normImages,
+                  };
+                }
+              }
+
+              // 3. Text content (filter inline <think> tags and strip raw base64)
               if (typeof delta?.content === 'string') {
-                yield {
-                  type: 'text',
-                  content: delta.content,
-                };
+                const textChunk = delta.content;
+                if (textChunk.includes('data:image/') || (textChunk.includes('![') && textChunk.includes('data:'))) {
+                  const extracted = ImageNormalizer.fromMarkdown(
+                    textChunk,
+                    messages.filter((m) => m.role === 'user').pop()?.content
+                  );
+                  if (extracted.length > 0) {
+                    yield {
+                      type: 'image',
+                      images: extracted,
+                    };
+                    const cleaned = textChunk.replace(/!\[.*?\]\(data:image\/[^)]+\)/g, '').trim();
+                    if (cleaned) {
+                      const { textDelta, reasoningDelta } = reasoningNormalizer.processChunk(cleaned);
+                      if (reasoningDelta) {
+                        yield {
+                          type: 'reasoning',
+                          event: { visibility: 'internal', content: reasoningDelta, safeToDisplay: false, provider: 'openrouter' },
+                        };
+                      }
+                      if (textDelta) {
+                        yield { type: 'text', content: textDelta };
+                      }
+                    }
+                  } else {
+                    const { textDelta, reasoningDelta } = reasoningNormalizer.processChunk(textChunk);
+                    if (reasoningDelta) {
+                      yield {
+                        type: 'reasoning',
+                        event: { visibility: 'internal', content: reasoningDelta, safeToDisplay: false, provider: 'openrouter' },
+                      };
+                    }
+                    if (textDelta) {
+                      yield { type: 'text', content: textDelta };
+                    }
+                  }
+                } else {
+                  const { textDelta, reasoningDelta } = reasoningNormalizer.processChunk(textChunk);
+                  if (reasoningDelta) {
+                    yield {
+                      type: 'reasoning',
+                      event: { visibility: 'internal', content: reasoningDelta, safeToDisplay: false, provider: 'openrouter' },
+                    };
+                  }
+                  if (textDelta) {
+                    yield { type: 'text', content: textDelta };
+                  }
+                }
               } else if (Array.isArray(delta?.content)) {
                 for (const part of delta.content) {
                   if (part.type === 'text' && part.text) {
-                    yield { type: 'text', content: part.text };
+                    const { textDelta, reasoningDelta } = reasoningNormalizer.processChunk(part.text);
+                    if (reasoningDelta) {
+                      yield {
+                        type: 'reasoning',
+                        event: { visibility: 'internal', content: reasoningDelta, safeToDisplay: false, provider: 'openrouter' },
+                      };
+                    }
+                    if (textDelta) {
+                      yield { type: 'text', content: textDelta };
+                    }
                   } else if (part.type === 'image_url' && part.image_url?.url) {
-                    console.log(`[IMAGE_GEN] image detected=true`);
+                    const norm = ImageNormalizer.normalizeUrlOrData(
+                      part.image_url.url,
+                      0,
+                      messages.filter((m) => m.role === 'user').pop()?.content
+                    );
                     yield {
-                      type: 'text',
-                      content: `\n\n![Generated Image](${part.image_url.url})\n\n`,
+                      type: 'image',
+                      images: [norm],
                     };
                   }
                 }
@@ -416,6 +561,23 @@ export class OpenRouterAdapter implements ProviderAdapter {
             }
           }
         }
+      }
+
+      const flushed = reasoningNormalizer.flush();
+      if (flushed.reasoningDelta) {
+        yield {
+          type: 'reasoning',
+          event: { visibility: 'internal', content: flushed.reasoningDelta, safeToDisplay: false, provider: 'openrouter' },
+        };
+      }
+      if (flushed.textDelta) {
+        yield { type: 'text', content: flushed.textDelta };
+      }
+
+      yield { type: 'done' };
+
+      if (executionMode === 'text') {
+        console.log(`[TEXT_GEN] provider=openrouter model=${modelId} status=success`);
       }
 
       yield { type: 'done' };
@@ -446,20 +608,30 @@ export class OpenRouterAdapter implements ProviderAdapter {
     }
 
     const message = error instanceof Error ? error.message : 'Unknown OpenRouter error';
-    const is404 = message.includes('404') || message.includes('not found');
-    const is429 = message.includes('429') || message.includes('rate');
+    const is503 = message.includes('503') || message.includes('temporarily unavailable') || message.includes('Service Unavailable');
+    const is429 = message.includes('429') || message.includes('rate limit') || message.includes('quota');
+    const is413 = message.includes('413') || message.includes('context limit') || message.includes('too large');
+    const is401 = message.includes('401') || message.includes('unauthorized') || message.includes('API key is invalid') || message.includes('invalid key');
+    const is403 = message.includes('403') || message.includes('forbidden');
+    const is404 = message.includes('404') || message.includes('not found') || (message.includes('model') && message.includes('unavailable'));
+
+    const status = is503 ? 503 : is429 ? 429 : is413 ? 413 : is401 ? 401 : is403 ? 403 : is404 ? 404 : 500;
+
+    let userMessage = 'OpenRouter connection error.';
+    if (is503) userMessage = 'OpenRouter provider is temporarily unavailable.';
+    else if (is429) userMessage = 'OpenRouter free-model rate limit reached. Try again or select another model.';
+    else if (is413) userMessage = "Request exceeds the selected model's context limit.";
+    else if (is401) userMessage = 'OpenRouter API key is invalid.';
+    else if (is403) userMessage = 'OpenRouter access forbidden. Check your API key and permissions.';
+    else if (is404) userMessage = 'Selected OpenRouter model is unavailable.';
 
     return {
       provider: 'openrouter',
-      status: is404 ? 404 : is429 ? 429 : 500,
+      status,
       modelUnavailable: is404,
       message,
-      userMessage: is404
-        ? 'This OpenRouter model is currently unavailable.'
-        : is429
-        ? 'OpenRouter rate limit or credit quota exceeded.'
-        : 'OpenRouter connection error.',
-      retryable: is429 || !is404,
+      userMessage,
+      retryable: is429 || is503,
     };
   }
 

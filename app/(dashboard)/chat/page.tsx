@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useChatStore } from '@/lib/store/use-chat-store';
 import { useModelStore } from '@/lib/store/use-model-store';
@@ -10,14 +10,24 @@ export default function ChatIndexPage() {
   const { createNewChat } = useChatStore();
   const { selectedProvider, selectedModel } = useModelStore();
 
+  const initializedRef = useRef(false);
+
   useEffect(() => {
+    if (initializedRef.current) return;
+    initializedRef.current = true;
+
     let mounted = true;
     async function initChat() {
-      const newId = await createNewChat(selectedProvider, selectedModel);
-      if (mounted) {
-        router.replace(`/chat/${newId}`);
+      try {
+        const newId = await createNewChat(selectedProvider, selectedModel);
+        if (mounted && newId) {
+          router.replace(`/chat/${newId}`);
+        }
+      } catch (err) {
+        console.error('[CHAT_INDEX] Failed to create new chat:', err);
       }
     }
+
     initChat();
     return () => {
       mounted = false;

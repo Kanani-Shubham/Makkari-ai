@@ -6,6 +6,7 @@ import {
   ChatChunk,
   AIError,
 } from '../types';
+import { StreamingReasoningNormalizer } from '../stream/reasoning-normalizer';
 
 export class GroqAdapter implements ProviderAdapter {
   providerKey = 'groq' as const;
@@ -27,16 +28,17 @@ export class GroqAdapter implements ProviderAdapter {
       const data = await res.json();
       const rawList: Array<{ id: string; context_window?: number; owned_by?: string }> = data.data || [];
 
-      // Filter active chat models
+      // Filter active chat models and exclude deprecated models
       const valid = rawList.filter(
         (m) =>
           !m.id.includes('whisper') &&
           !m.id.includes('guard') &&
-          !m.id.includes('tts')
+          !m.id.includes('tts') &&
+          !m.id.includes('llama-3.3-70b-versatile')
       );
 
       return valid.map((m) => {
-        const isReasoning = m.id.includes('r1') || m.id.includes('deepseek') || m.id.includes('reasoning');
+        const isReasoning = m.id.includes('r1') || m.id.includes('deepseek') || m.id.includes('reasoning') || m.id.includes('gpt-oss');
         const contextWin = m.context_window || 128000;
 
         return {
@@ -136,6 +138,16 @@ export class GroqAdapter implements ProviderAdapter {
       formattedMessages.unshift({ role: 'system', content: systemPrompt });
     }
 
+    const lastUser = formattedMessages.filter((m) => m.role === 'user').pop();
+    const userContentStr = typeof lastUser?.content === 'string' ? lastUser.content : JSON.stringify(lastUser?.content || '');
+    const hasInjectedAttachment = userContentStr.includes('=== ATTACHED FILE:') || (systemPrompt || '').includes('<attached_files_context>');
+    const totalChars = formattedMessages.reduce((acc, m) => acc + (typeof m.content === 'string' ? m.content.length : 0), 0);
+    const estTokens = Math.ceil(totalChars / 3.8);
+
+    console.log(
+      `[PROVIDER_INPUT] provider=groq model=${modelId} messageCount=${formattedMessages.length} userContentLength=${userContentStr.length} attachmentInjected=${hasInjectedAttachment} totalInputTokens=${estTokens}`
+    );
+
     let response: Response;
     try {
       response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -173,7 +185,13 @@ export class GroqAdapter implements ProviderAdapter {
           userMessage:
             response.status === 404
               ? `Groq model "${modelId}" is unavailable.`
-              : 'Error connecting to Groq Cloud.',
+              : response.status === 401
+              ? 'Invalid Groq API Key. Please check your settings.'
+              : response.status === 429
+              ? 'Groq rate limit exceeded. Please wait a moment.'
+              : response.status >= 500
+              ? 'Groq Cloud temporary service error. Please retry.'
+              : `Groq error (${response.status}): ${errText.slice(0, 100)}`,
           retryable: response.status >= 500 || response.status === 429,
         },
       };
@@ -196,6 +214,7 @@ export class GroqAdapter implements ProviderAdapter {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
+    const reasoningNormalizer = new StreamingReasoningNormalizer();
 
     try {
       while (true) {
@@ -216,41 +235,72 @@ export class GroqAdapter implements ProviderAdapter {
           if (trimmed.startsWith('data: ')) {
             const dataStr = trimmed.slice(6);
             if (dataStr === '[DONE]') {
-              yield { type: 'done' };
-              return;
+              break;
             }
 
             try {
               const parsed = JSON.parse(dataStr);
               const delta = parsed.choices?.[0]?.delta;
 
-              // Reasoning delta
-              if (delta?.reasoning_content || delta?.reasoning) {
-                const reasoningText = delta.reasoning_content || delta.reasoning;
+              // 1. Structured reasoning delta from Groq (e.g. gpt-oss-120b, deepseek-r1)
+              if (delta?.reasoning_content || delta?.reasoning || delta?.thought) {
+                const reasoningText = delta.reasoning_content || delta.reasoning || delta.thought;
                 yield {
                   type: 'reasoning',
                   event: {
-                    visibility: 'summary',
+                    visibility: 'internal',
                     content: reasoningText,
-                    summary: reasoningText,
+                    safeToDisplay: false,
                     provider: 'groq',
                   },
                 };
               }
 
-
-              // Text content delta
+              // 2. Text content delta (filtered through StreamingReasoningNormalizer for inline <think>)
               if (delta?.content) {
-                yield {
-                  type: 'text',
-                  content: delta.content,
-                };
+                const { textDelta, reasoningDelta } = reasoningNormalizer.processChunk(delta.content);
+                if (reasoningDelta) {
+                  yield {
+                    type: 'reasoning',
+                    event: {
+                      visibility: 'internal',
+                      content: reasoningDelta,
+                      safeToDisplay: false,
+                      provider: 'groq',
+                    },
+                  };
+                }
+                if (textDelta) {
+                  yield {
+                    type: 'text',
+                    content: textDelta,
+                  };
+                }
               }
             } catch {
               // Ignore partial chunk JSON parse errors
             }
           }
         }
+      }
+
+      const flushed = reasoningNormalizer.flush();
+      if (flushed.reasoningDelta) {
+        yield {
+          type: 'reasoning',
+          event: {
+            visibility: 'internal',
+            content: flushed.reasoningDelta,
+            safeToDisplay: false,
+            provider: 'groq',
+          },
+        };
+      }
+      if (flushed.textDelta) {
+        yield {
+          type: 'text',
+          content: flushed.textDelta,
+        };
       }
 
       yield { type: 'done' };
@@ -280,20 +330,25 @@ export class GroqAdapter implements ProviderAdapter {
     }
 
     const message = error instanceof Error ? error.message : 'Unknown Groq error';
+    const is401 = message.includes('401') || message.includes('API key') || message.includes('unauthorized');
     const is404 = message.includes('404') || message.includes('not found');
     const is429 = message.includes('429') || message.includes('rate');
 
     return {
       provider: 'groq',
-      status: is404 ? 404 : is429 ? 429 : 500,
+      status: is401 ? 401 : is404 ? 404 : is429 ? 429 : 500,
       modelUnavailable: is404,
       message,
-      userMessage: is404
+      userMessage: is401
+        ? 'Invalid Groq API Key. Please verify your key in Settings.'
+        : is404
         ? 'This Groq model is currently unavailable.'
         : is429
         ? 'Groq rate limit exceeded. Please wait a moment.'
-        : 'Groq connection error.',
-      retryable: is429 || !is404,
+        : message.includes('fetch') || message.includes('network')
+        ? 'Network error connecting to Groq Cloud.'
+        : `Groq error: ${message.slice(0, 100)}`,
+      retryable: is429 || (!is404 && !is401),
     };
   }
 

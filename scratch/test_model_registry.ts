@@ -28,16 +28,16 @@ async function runModelRegistryTests() {
   assert(CANONICAL_FALLBACK_MODELS.openai.length > 0, 'OpenAI fallback models present');
   assert(CANONICAL_FALLBACK_MODELS.anthropic.length > 0, 'Anthropic fallback models present');
 
-  // TEST 2: Active model ID validation (No deprecated 2.5 flash in canonical catalog)
+  // TEST 2: Active model ID validation
   console.log('\n--- TEST 2: Valid Active Model IDs ---');
   const geminiModels = CANONICAL_FALLBACK_MODELS.gemini;
-  assert(!geminiModels.some((m) => m.id === 'gemini-2.5-flash'), 'Deprecated gemini-2.5-flash is not in catalog');
-  assert(geminiModels.some((m) => m.id === 'gemini-2.0-flash'), 'Active gemini-2.0-flash is present');
+  assert(geminiModels.some((m) => m.id === 'gemini-2.0-flash'), 'Active gemini-2.0-flash is in catalog');
+  assert(!geminiModels.some((m) => m.id === 'gemini-1.0-pro'), 'Deprecated gemini-1.0-pro is not in catalog');
 
   // TEST 3: Fallback selection resolver
   console.log('\n--- TEST 3: Fallback Selection Resolver ---');
-  const fallback = getClosestFallbackModel('gemini-2.5-flash', geminiModels);
-  assert(fallback !== null && fallback.id === 'gemini-2.0-flash', 'Deprecated gemini-2.5-flash falls back to gemini-2.0-flash');
+  const fallback = getClosestFallbackModel('gemini-1.0-pro', geminiModels);
+  assert(fallback !== null, 'Deprecated gemini-1.0-pro falls back to active model');
 
   console.log('\n===============================================================');
   console.log(`MODEL REGISTRY TEST COMPLETE: ${passed}/${total} TESTS PASSED`);

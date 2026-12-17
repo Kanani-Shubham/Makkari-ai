@@ -117,7 +117,7 @@ async function runToolCapabilitiesTestSuite() {
     await queryEngine.executeTurn({
       state,
       providerId: 'groq',
-      modelId: 'llama-3.3-70b-versatile',
+      modelId: 'openai/gpt-oss-120b',
       messages: [{ role: 'user', content: 'Calculate 42 * 2' }],
       eventBus,
       toolContext: { chatId: 'test-calc-e2e' },
@@ -169,7 +169,7 @@ async function runToolCapabilitiesTestSuite() {
     await queryEngine.executeTurn({
       state,
       providerId: 'groq',
-      modelId: 'llama-3.3-70b-versatile',
+      modelId: 'openai/gpt-oss-120b',
       messages: [{ role: 'user', content: 'Fetch https://example.com' }],
       eventBus,
       toolContext: { chatId: 'test-fetch-e2e' },

@@ -54,8 +54,8 @@ Chat Stream Request (/api/chat/stream) ──> QueryEngine ──> Exact Model P
 
 ### C. Groq Cloud Discovery (`GroqModelDiscovery`)
 - **API Endpoint**: `https://api.groq.com/openai/v1/models`
-- **Flagship Models**: `llama-3.3-70b-versatile`, `llama-3.1-8b-instant`, `mixtral-8x7b-32768`.
-- **Tool Support**: Detected on Llama 3.3/3.1 and Mixtral models.
+- **Flagship Models**: `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `llama-3.1-8b-instant`.
+- **Tool Support**: Detected on GPT-OSS, Llama 3.1, and Mixtral models.
 
 ### D. OpenAI Discovery (`OpenAIModelDiscovery`)
 - **API Endpoint**: `https://api.openai.com/v1/models`

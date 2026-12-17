@@ -48,17 +48,36 @@ export type MakkariEvent =
   | { type: 'THINKING_START'; timestamp?: number }
   | { type: 'THINKING_STATUS'; status: string; timestamp?: number }
   | { type: 'THINKING_DELTA'; delta: string; timestamp?: number }
+  | {
+      type: 'REASONING_SUMMARY';
+      summary?: string;
+      durationMs?: number;
+      safeToDisplay: boolean;
+      source?: 'provider_summary' | 'generated_summary' | 'task_summary' | 'none';
+      timestamp?: number;
+    }
   | { type: 'TEXT_DELTA'; delta: string; timestamp?: number }
 
   | { type: 'TOOL_CALL'; tool: string; callId: string; parameters: Record<string, unknown>; timestamp?: number }
   | { type: 'TOOL_PROGRESS'; callId: string; progress?: number; message?: string; timestamp?: number }
   | { type: 'TOOL_RESULT'; callId: string; result: ToolResultPayload; timestamp?: number }
 
+  // Structured task lifecycle — one task per tool invocation
+  // Enables parallel execution tracking and UI status display
+  | { type: 'TASK_CREATED';   taskId: string; tool: string; turnId?: string; label?: string; timestamp?: number }
+  | { type: 'TASK_STARTED';   taskId: string; timestamp?: number }
+  | { type: 'TASK_COMPLETED'; taskId: string; result?: Record<string, unknown> | string | null; timestamp?: number }
+  | { type: 'TASK_FAILED';    taskId: string; error: string; retryable?: boolean; timestamp?: number }
+  | { type: 'TASK_CANCELLED'; taskId: string; reason?: string; timestamp?: number }
+
   | { type: 'MCP_CALL'; server: string; tool: string; callId: string; parameters: Record<string, unknown>; timestamp?: number }
   | { type: 'MCP_RESULT'; server: string; tool: string; callId: string; result: ToolResultPayload; timestamp?: number }
   | { type: 'ARTIFACT_CREATE'; artifact: ArtifactEventPayload; timestamp?: number }
-  | { type: 'ARTIFACT_UPDATE'; artifactId: string; updates: Partial<ArtifactEventPayload>; timestamp?: number }
-  | { type: 'ACTION_REQUIRED'; action: ActionRequiredPayload; timestamp?: number }
+  | { type: 'IMAGE_GEN_START'; prompt?: string; modelId?: string; turnId?: string; attemptId?: string; timestamp?: number }
+  | { type: 'IMAGE_GEN_PROGRESS'; status: 'generating' | 'uploading'; message?: string; timestamp?: number }
+  | { type: 'IMAGE_GEN_SUCCESS'; turnId?: string; messageId?: string; images: any[]; timestamp?: number }
+  | { type: 'IMAGE_GEN_ERROR'; error: string; code?: string; retryable?: boolean; turnId?: string; timestamp?: number }
+
   | { type: 'DONE'; timestamp?: number }
   | { type: 'CANCELLED'; reason?: string; timestamp?: number }
   | { type: 'ERROR'; message: string; code?: string; retryable?: boolean; timestamp?: number };
